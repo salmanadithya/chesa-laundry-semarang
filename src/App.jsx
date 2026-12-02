@@ -1252,7 +1252,7 @@ function OrderChatModal({ order, viewerRole, viewerName, messages, onSendMessage
                                         {msg.senderName} • {msg.timeStr}
                                     </span>
                                     <div
-                                        className={`max-w-[82%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed shadow-sm ${isMine
+                                        className={`max-w-[82%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed shadow-sm whitespace-pre-line ${isMine
                                                 ? 'bg-sky-600 text-white rounded-br-sm'
                                                 : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                             }`}
@@ -1334,9 +1334,11 @@ function FloatingWebsiteChatWidget({
     };
 
     const quickQuestions = [
-        'Halo Admin, apakah kurir bisa jemput hari ini?',
-        'Berapa estimasi selesai untuk Cuci Setrika / Kilat?',
-        'Apakah alamat saya masuk area gratis jemput min. 3 kg?'
+        'Daftar Harga Kiloan & Satuan',
+        'Syarat Gratis Jemput 3 Kg',
+        'Cek Status Pesanan Saya',
+        'Lokasi Outlet & Jam Buka',
+        'Hubungi Admin Manusia'
     ];
 
     return (
@@ -1830,6 +1832,98 @@ function CustomerLandingView({
             </div>
         </div>
     );
+}
+
+// ==========================================
+// ASISTEN VIRTUAL OTOMATIS (CHESA BOT)
+// ==========================================
+function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
+    const text = (messageText || '').toLowerCase().trim();
+    const cleanName = (senderName || '').trim();
+    const isGenericVisitor =
+        !cleanName || cleanName.toLowerCase() === 'pengunjung website';
+    const greeting = isGenericVisitor ? 'Halo, Kak!' : `Halo, Kak ${cleanName}!`;
+
+    // 1. Daftar harga / tarif layanan kiloan & satuan
+    if (
+        ['harga', 'tarif', 'biaya', 'kiloan', 'satuan', 'daftar'].some((kw) =>
+            text.includes(kw)
+        )
+    ) {
+        const kiloanList = SERVICE_CATALOG.kiloan
+            .map((s) => `• ${s.name}: ${formatRupiah(s.price)}/${s.unit} (Est. ${s.estHours} jam)`)
+            .join('\n');
+        const satuanList = SERVICE_CATALOG.satuan
+            .map((s) => `• ${s.name}: ${formatRupiah(s.price)}/${s.unit} (Est. ${s.estHours} jam)`)
+            .join('\n');
+
+        return `${greeting} Berikut daftar tarif resmi Chesa Laundry Semarang:\n\n🧺 *Layanan Kiloan:*\n${kiloanList}\n\n🛋️ *Layanan Satuan:*\n${satuanList}\n\nSilakan pilih layanan langsung melalui form pemesanan di halaman utama ya, Kak! ✨`;
+    }
+
+    // 2. Antar-jemput, kurir, jadwal, ongkir gratis
+    if (
+        ['jemput', 'antar', 'kurir', 'jadwal', 'ongkir', 'gratis'].some((kw) =>
+            text.includes(kw)
+        )
+    ) {
+        const scheduleList = PICKUP_SLOTS.map((slot) => `• ${slot.label}`).join('\n');
+        return `${greeting} Chesa Laundry menyediakan layanan *Gratis Antar-Jemput* dengan syarat:\n\n✅ Minimal berat cucian *3 kg* (kiloan) atau setara layanan satuan\n✅ Area jangkauan: *Pedalangan, Banyumanik, & Tembalang*\n\n🕒 *Jadwal Sesi Penjemputan Kurir:*\n${scheduleList}\n\nJika berat cucian di bawah 3 kg, tetap bisa dijemput atau langsung diantar ke outlet kami ya, Kak! 🛵`;
+    }
+
+    // 3. Cek status pesanan, progres cucian & tagihan
+    if (
+        ['status', 'cek', 'pesanan', 'cucian', 'progres', 'tagihan'].some((kw) =>
+            text.includes(kw)
+        )
+    ) {
+        const activeOrders = (matchingOrders || []).filter((o) => o.status !== 'SELESAI');
+        if (activeOrders.length > 0) {
+            const orderSummary = activeOrders
+                .slice(0, 5)
+                .map((o) => {
+                    const statusLabel = getStatusBadgeConfig(o.status).label;
+                    const billText =
+                        o.totalPrice > 0
+                            ? `${formatRupiah(o.totalPrice)}${o.isPaid ? ' (Lunas)' : ''}`
+                            : 'Menunggu penimbangan di outlet';
+                    return `• *${o.id}* — Status: ${statusLabel} | Tagihan: ${billText}`;
+                })
+                .join('\n');
+
+            return `${greeting} Berikut status pesanan aktif Kakak saat ini:\n\n${orderSummary}\n\nKakak bisa melihat detail progres & QRIS pembayaran langsung pada kartu pesanan di kolom "Status & QRIS". 🧺`;
+        }
+
+        return `${greeting} Saat ini belum ditemukan pesanan aktif yang terhubung dengan sesi chat ini.\n\nUntuk mengecek status & tagihan cucian, silakan:\n1️⃣ *Login Member* menggunakan Nomor WhatsApp yang terdaftar, atau\n2️⃣ Gunakan fitur *Lacak Order* dengan memasukkan *Kode Order (ORD-...)* + *4 digit terakhir nomor WhatsApp* Kakak. 🔍`;
+    }
+
+    // 4. Lokasi outlet, alamat, jam buka & Google Maps
+    if (
+        ['lokasi', 'alamat', 'dimana', 'maps', 'buka', 'jam'].some((kw) =>
+            text.includes(kw)
+        )
+    ) {
+        return `${greeting} Berikut informasi outlet pusat kami:\n\n📍 *Alamat Outlet:*\n${OUTLET_INFO.address}\n\n🕒 *Jam Operasional:*\n${OUTLET_INFO.operatingHours}\n\n🗺️ *Google Maps:*\n${OUTLET_INFO.googleMapsUrl}\n\nKami tunggu kedatangan atau order jemputnya ya, Kak! 😊`;
+    }
+
+    // 5. Pembayaran (QRIS, COD, Tunai, Transfer)
+    if (
+        ['bayar', 'qris', 'cod', 'tunai', 'transfer'].some((kw) =>
+            text.includes(kw)
+        )
+    ) {
+        return `${greeting} Alur pembayaran di Chesa Laundry sangat mudah & transparan:\n\n1️⃣ Kurir menjemput cucian dan menimbang langsung di outlet.\n2️⃣ Setelah ditimbang, nominal tagihan muncul otomatis di menu *Status & QRIS*.\n3️⃣ Kakak dapat memilih bayar via *QRIS* (scan lalu unggah bukti transfer di web) atau *Tunai / COD* saat kurir mengantar cucian selesai.\n\nPraktis dan aman ya, Kak! 💳✨`;
+    }
+
+    // 6. Hubungi Admin Manusia / CS / Komplain
+    if (
+        ['admin', 'manusia', 'operator', 'komplain'].some((kw) => text.includes(kw)) ||
+        /\bcs\b/.test(text)
+    ) {
+        return `${greeting} Baik, pesan Kakak sudah kami tandai untuk dibalas langsung oleh *Admin Chesa Laundry*. 🙏\n\nJika butuh respon lebih cepat atau ingin koordinasi mendadak, silakan hubungi langsung WhatsApp resmi kami di:\n📞 *${OUTLET_INFO.phoneDisplay}* (wa.me/${OUTLET_INFO.whatsappNumber})\n\nTerima kasih sudah menghubungi Chesa Laundry! ✨`;
+    }
+
+    // 7. Sapaan umum atau pesan di luar kata kunci
+    return `${greeting} Selamat datang di *Chesa Laundry Semarang*! 🧺 Saya Chesa Bot, asisten virtual yang siap membantu Kakak.\n\nKetik salah satu kata kunci cepat berikut untuk info instan:\n• *harga* — Daftar tarif kiloan & satuan\n• *jemput* — Syarat gratis jemput 3 kg & jadwal kurir\n• *status* — Cek progres cucian & tagihan\n• *lokasi* — Alamat outlet, jam buka & Google Maps\n• *bayar* — Cara bayar QRIS atau Tunai/COD\n• *admin* — Terhubung dengan Admin manusia`;
 }
 
 // ==========================================
@@ -2359,28 +2453,33 @@ export default function App() {
         };
 
         const existing = Array.isArray(chatsByOrder[orderId]) ? chatsByOrder[orderId] : [];
-        const isFirstCustomerMessage =
-            senderRole === 'customer' && !existing.some((m) => m.senderRole === 'customer');
-
         const updatedThread = [...existing, newMsg];
 
-        if (isFirstCustomerMessage) {
-            const cleanSender = (senderName || '').trim();
-            const isGenericVisitor =
-                !cleanSender || cleanSender.toLowerCase() === 'pengunjung website';
-            const greetingHeader = isGenericVisitor
-                ? 'Hai, Kak! 👋'
-                : `Hai, Kak ${cleanSender}! 👋`;
+        if (senderRole === 'customer') {
+            let matchingOrders = [];
+            if (orderId.startsWith('CS-')) {
+                const phoneDigits = orderId.startsWith('CS-GUEST')
+                    ? ''
+                    : orderId.slice(3).replace(/[^0-9]/g, '');
+                if (phoneDigits) {
+                    matchingOrders = orders.filter(
+                        (o) => (o.phone || '').replace(/[^0-9]/g, '') === phoneDigits
+                    );
+                }
+            } else {
+                matchingOrders = orders.filter((o) => o.id === orderId);
+            }
 
-            const autoReplyMsg = {
-                id: `MSG-AUTO-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
+            const botReplyText = generateChesaBotReply(trimmed, senderName, matchingOrders);
+            const botReplyMsg = {
+                id: `MSG-BOT-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
                 senderRole: 'admin',
-                senderName: 'Admin Otomatis Chesa Laundry',
-                text: `${greetingHeader} Selamat datang di Chesa Laundry! 🧺 Ada yang bisa kami bantu hari ini?\n\nPesan Kakak sudah kami terima, ya! Admin kami akan segera menghubungi Kakak untuk membantu menjawab pertanyaan seputar layanan laundry kami.\n\nButuh respon lebih cepat? Langsung hubungi WhatsApp kami di ${OUTLET_INFO.phoneDisplay}.\n\n📍 Jl. Durian Raya No. 15A, Pedalangan.\n\nYuk, percayakan urusan pakaian bersih dan wangi kepada Chesa Laundry! ✨\n\nChesa Laundry, solusi praktis untuk pakaian bersih setiap hari!`,
+                senderName: 'Chesa Bot (Asisten Virtual)',
+                text: botReplyText,
                 timeStr: nowTime,
                 timestamp: Date.now() + 1
             };
-            updatedThread.push(autoReplyMsg);
+            updatedThread.push(botReplyMsg);
         }
 
         setChatsByOrder((prev) => ({ ...prev, [orderId]: updatedThread }));
