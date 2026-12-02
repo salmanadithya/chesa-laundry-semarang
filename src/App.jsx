@@ -1119,6 +1119,41 @@ function AdminRouteInteractiveMap({ optimizedRoute, deliveryOrders }) {
 }
 
 // ==========================================
+// FORMATTER TEKS PESAN CHAT (*TEBAL* & LINK)
+// ==========================================
+function renderFormattedChatMessage(text) {
+    if (!text) return '';
+    const str = String(text);
+    const tokenRegex = /(https?:\/\/[^\s<]+|\*[^*\n]+\*)/g;
+    const parts = str.split(tokenRegex);
+
+    return parts.map((part, idx) => {
+        if (!part) return null;
+        if (part.startsWith('http://') || part.startsWith('https://')) {
+            return (
+                <a
+                    key={idx}
+                    href={part}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-semibold break-all hover:opacity-80"
+                >
+                    {part}
+                </a>
+            );
+        }
+        if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+            return (
+                <strong key={idx} className="font-extrabold">
+                    {part.slice(1, -1)}
+                </strong>
+            );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+    });
+}
+
+// ==========================================
 // KOMPONEN MODAL LIVE CHAT IN-APP
 // ==========================================
 function OrderChatModal({ order, viewerRole, viewerName, messages, onSendMessage, onClose }) {
@@ -1252,12 +1287,12 @@ function OrderChatModal({ order, viewerRole, viewerName, messages, onSendMessage
                                         {msg.senderName} • {msg.timeStr}
                                     </span>
                                     <div
-                                        className={`max-w-[82%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed shadow-sm whitespace-pre-line ${isMine
+                                        className={`max-w-[82%] px-3.5 py-2 rounded-2xl text-xs whitespace-pre-line break-words leading-relaxed shadow-sm ${isMine
                                                 ? 'bg-sky-600 text-white rounded-br-sm'
                                                 : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                             }`}
                                     >
-                                        {msg.text}
+                                        {renderFormattedChatMessage(msg.text)}
                                     </div>
                                 </div>
                             );
@@ -1425,12 +1460,12 @@ function FloatingWebsiteChatWidget({
                                         {msg.senderName} • {msg.timeStr}
                                     </span>
                                     <div
-                                        className={`max-w-[82%] px-3 py-2 rounded-2xl text-xs leading-relaxed shadow-sm whitespace-pre-line ${isMine
+                                        className={`max-w-[82%] px-3 py-2 rounded-2xl text-xs whitespace-pre-line break-words leading-relaxed shadow-sm ${isMine
                                                 ? 'bg-sky-600 text-white rounded-br-sm'
                                                 : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                             }`}
                                     >
-                                        {msg.text}
+                                        {renderFormattedChatMessage(msg.text)}
                                     </div>
                                 </div>
                             );
@@ -1857,7 +1892,7 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
             .map((s) => `• ${s.name}: ${formatRupiah(s.price)}/${s.unit} (Est. ${s.estHours} jam)`)
             .join('\n');
 
-        return `${greeting} Berikut daftar tarif resmi Chesa Laundry Semarang:\n\n🧺 *Layanan Kiloan:*\n${kiloanList}\n\n🛋️ *Layanan Satuan:*\n${satuanList}\n\nSilakan pilih layanan langsung melalui form pemesanan di halaman utama ya, Kak! ✨`;
+        return `${greeting} Berikut daftar tarif resmi Chesa Laundry Semarang:\n\n🧺 *Layanan Kiloan*\n${kiloanList}\n\n🛋️ *Layanan Satuan*\n${satuanList}\n\nSilakan pilih layanan langsung melalui form pemesanan di halaman utama ya, Kak! ✨`;
     }
 
     // 2. Antar-jemput, kurir, jadwal, ongkir gratis
@@ -1867,7 +1902,7 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
         )
     ) {
         const scheduleList = PICKUP_SLOTS.map((slot) => `• ${slot.label}`).join('\n');
-        return `${greeting} Chesa Laundry menyediakan layanan *Gratis Antar-Jemput* dengan syarat:\n\n✅ Minimal berat cucian *3 kg* (kiloan) atau setara layanan satuan\n✅ Area jangkauan: *Pedalangan, Banyumanik, & Tembalang*\n\n🕒 *Jadwal Sesi Penjemputan Kurir:*\n${scheduleList}\n\nJika berat cucian di bawah 3 kg, tetap bisa dijemput atau langsung diantar ke outlet kami ya, Kak! 🛵`;
+        return `${greeting} Chesa Laundry menyediakan layanan *Gratis Antar-Jemput* dengan ketentuan berikut:\n\n✅ *Syarat & Area Layanan*\n• Minimal berat cucian *3 kg* (kiloan) atau setara layanan satuan\n• Area jangkauan: *Pedalangan, Banyumanik, & Tembalang*\n\n🕒 *Jadwal Sesi Penjemputan Kurir*\n${scheduleList}\n\nJika berat cucian di bawah 3 kg, tetap bisa dijemput atau langsung diantar ke outlet kami ya, Kak! 🛵`;
     }
 
     // 3. Cek status pesanan, progres cucian & tagihan
@@ -1890,10 +1925,10 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
                 })
                 .join('\n');
 
-            return `${greeting} Berikut status pesanan aktif Kakak saat ini:\n\n${orderSummary}\n\nKakak bisa melihat detail progres & QRIS pembayaran langsung pada kartu pesanan di kolom "Status & QRIS". 🧺`;
+            return `${greeting} Berikut status pesanan aktif Kakak saat ini:\n\n📦 *Daftar Pesanan Aktif*\n${orderSummary}\n\nKakak bisa melihat detail progres & QRIS pembayaran langsung pada kartu pesanan di kolom *Status & QRIS*. 🧺`;
         }
 
-        return `${greeting} Saat ini belum ditemukan pesanan aktif yang terhubung dengan sesi chat ini.\n\nUntuk mengecek status & tagihan cucian, silakan:\n1️⃣ *Login Member* menggunakan Nomor WhatsApp yang terdaftar, atau\n2️⃣ Gunakan fitur *Lacak Order* dengan memasukkan *Kode Order (ORD-...)* + *4 digit terakhir nomor WhatsApp* Kakak. 🔍`;
+        return `${greeting} Saat ini belum ditemukan pesanan aktif yang terhubung dengan sesi chat ini.\n\n🔍 *Cara Cek Status & Tagihan*\n• *Login Member* menggunakan Nomor WhatsApp yang terdaftar\n• Atau gunakan fitur *Lacak Order* dengan memasukkan *Kode Order (ORD-...)* + *4 digit terakhir nomor WhatsApp* Kakak`;
     }
 
     // 4. Lokasi outlet, alamat, jam buka & Google Maps
@@ -1902,7 +1937,7 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
             text.includes(kw)
         )
     ) {
-        return `${greeting} Berikut informasi outlet pusat kami:\n\n📍 *Alamat Outlet:*\n${OUTLET_INFO.address}\n\n🕒 *Jam Operasional:*\n${OUTLET_INFO.operatingHours}\n\n🗺️ *Google Maps:*\n${OUTLET_INFO.googleMapsUrl}\n\nKami tunggu kedatangan atau order jemputnya ya, Kak! 😊`;
+        return `${greeting} Berikut informasi outlet pusat Chesa Laundry:\n\n📍 *Alamat Outlet*\n${OUTLET_INFO.address}\n\n🕒 *Jam Operasional*\n${OUTLET_INFO.operatingHours}\n\n🗺️ *Tautan Google Maps*\n${OUTLET_INFO.googleMapsUrl}\n\nKami tunggu kedatangan atau order jemputnya ya, Kak! 😊`;
     }
 
     // 5. Pembayaran (QRIS, COD, Tunai, Transfer)
@@ -1911,7 +1946,7 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
             text.includes(kw)
         )
     ) {
-        return `${greeting} Alur pembayaran di Chesa Laundry sangat mudah & transparan:\n\n1️⃣ Kurir menjemput cucian dan menimbang langsung di outlet.\n2️⃣ Setelah ditimbang, nominal tagihan muncul otomatis di menu *Status & QRIS*.\n3️⃣ Kakak dapat memilih bayar via *QRIS* (scan lalu unggah bukti transfer di web) atau *Tunai / COD* saat kurir mengantar cucian selesai.\n\nPraktis dan aman ya, Kak! 💳✨`;
+        return `${greeting} Alur pembayaran di Chesa Laundry sangat mudah & transparan:\n\n💳 *Tahapan Pembayaran*\n1. Kurir menjemput cucian dan menimbang langsung di outlet.\n2. Setelah ditimbang, nominal tagihan muncul otomatis di menu *Status & QRIS*.\n3. Kakak dapat memilih bayar via *QRIS* (scan lalu unggah bukti bayar di web) atau *Tunai / COD* saat kurir mengantar cucian selesai.\n\nPraktis dan aman ya, Kak! ✨`;
     }
 
     // 6. Hubungi Admin Manusia / CS / Komplain
@@ -1919,11 +1954,11 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
         ['admin', 'manusia', 'operator', 'komplain'].some((kw) => text.includes(kw)) ||
         /\bcs\b/.test(text)
     ) {
-        return `${greeting} Baik, pesan Kakak sudah kami tandai untuk dibalas langsung oleh *Admin Chesa Laundry*. 🙏\n\nJika butuh respon lebih cepat atau ingin koordinasi mendadak, silakan hubungi langsung WhatsApp resmi kami di:\n📞 *${OUTLET_INFO.phoneDisplay}* (wa.me/${OUTLET_INFO.whatsappNumber})\n\nTerima kasih sudah menghubungi Chesa Laundry! ✨`;
+        return `${greeting} Baik, pesan Kakak sudah kami tandai untuk dibalas langsung oleh *Admin Chesa Laundry*. 🙏\n\n📞 *Kontak WhatsApp Resmi Outlet*\nNomor WA: *${OUTLET_INFO.phoneDisplay}*\nLink Chat: https://wa.me/${OUTLET_INFO.whatsappNumber}\n\nTerima kasih sudah menghubungi Chesa Laundry! ✨`;
     }
 
     // 7. Sapaan umum atau pesan di luar kata kunci
-    return `${greeting} Selamat datang di *Chesa Laundry Semarang*! 🧺 Saya Chesa Bot, asisten virtual yang siap membantu Kakak.\n\nKetik salah satu kata kunci cepat berikut untuk info instan:\n• *harga* — Daftar tarif kiloan & satuan\n• *jemput* — Syarat gratis jemput 3 kg & jadwal kurir\n• *status* — Cek progres cucian & tagihan\n• *lokasi* — Alamat outlet, jam buka & Google Maps\n• *bayar* — Cara bayar QRIS atau Tunai/COD\n• *admin* — Terhubung dengan Admin manusia`;
+    return `${greeting} Selamat datang di *Chesa Laundry Semarang*! 🧺 Saya Chesa Bot, asisten virtual yang siap membantu Kakak.\n\n💬 *Kata Kunci Cepat*\n• *harga* — Daftar tarif kiloan & satuan\n• *jemput* — Syarat gratis jemput 3 kg & jadwal kurir\n• *status* — Cek progres cucian & tagihan\n• *lokasi* — Alamat outlet, jam buka & Google Maps\n• *bayar* — Cara bayar QRIS atau Tunai/COD\n• *admin* — Terhubung dengan Admin manusia`;
 }
 
 // ==========================================
@@ -6683,7 +6718,7 @@ function AdminDashboardView({
                                                 {thread.phone}
                                             </span>
                                             <p className="text-[11px] text-slate-500 truncate mt-1">
-                                                {thread.lastMessage?.text}
+                                                {(thread.lastMessage?.text || '').replace(/\*/g, '')}
                                             </p>
                                         </button>
                                     );
@@ -6728,12 +6763,12 @@ function AdminDashboardView({
                                                             {msg.senderName} • {msg.timeStr}
                                                         </span>
                                                         <div
-                                                            className={`max-w-[80%] px-3.5 py-2 rounded-2xl text-xs shadow-sm ${isMine
+                                                            className={`max-w-[80%] px-3.5 py-2 rounded-2xl text-xs whitespace-pre-line break-words leading-relaxed shadow-sm ${isMine
                                                                     ? 'bg-slate-900 text-amber-300 rounded-br-sm'
                                                                     : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                                                 }`}
                                                         >
-                                                            {msg.text}
+                                                            {renderFormattedChatMessage(msg.text)}
                                                         </div>
                                                     </div>
                                                 );
