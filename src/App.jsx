@@ -63,26 +63,15 @@ import {
     Tooltip,
     Legend
 } from 'recharts';
-import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import {
-    getFirestore,
-    collection,
-    doc,
-    setDoc,
-    getDoc,
-    deleteDoc,
-    onSnapshot
-} from 'firebase/firestore';
+import { createClient } from '@supabase/supabase-js';
 
 // ==========================================
-// INISIALISASI CLOUD DATABASE (FIREBASE)
+// INISIALISASI CLOUD DATABASE (SUPABASE)
 // ==========================================
-const hasFirebaseConfig = typeof __firebase_config !== 'undefined' && __firebase_config;
-const firebaseApp = hasFirebaseConfig ? initializeApp(JSON.parse(__firebase_config)) : null;
-const auth = firebaseApp ? getAuth(firebaseApp) : null;
-const db = firebaseApp ? getFirestore(firebaseApp) : null;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'chesa-laundry-semarang';
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase =
+    supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
 
 // ==========================================
 // KONSTANTA MASTER DATA, OUTLET & HELPER
@@ -198,12 +187,6 @@ function compressImageDataUrl(file, maxWidth = 800, quality = 0.65) {
         reader.onerror = () => resolve('');
         reader.readAsDataURL(file);
     });
-}
-
-function sanitizeForFirestore(obj) {
-    return JSON.parse(
-        JSON.stringify(obj, (_, val) => (val === undefined ? null : val))
-    );
 }
 
 const EXPENSE_CATEGORIES = [
@@ -1866,7 +1849,6 @@ export default function App() {
     const [secretTapCount, setSecretTapCount] = useState(0);
     const [pinInput, setPinInput] = useState('');
     const [pinError, setPinError] = useState('');
-    const [cloudUser, setCloudUser] = useState(null);
     const [isCloudConnected, setIsCloudConnected] = useState(false);
     const [cloudSyncError, setCloudSyncError] = useState('');
     const [adminPinHash, setAdminPinHash] = useState('');
@@ -1912,164 +1894,249 @@ export default function App() {
 
     const [toastMessage, setToastMessage] = useState(null);
 
-    const ensureCloudAuthUser = async () => {
-        if (!auth) return null;
-        if (auth.currentUser) return auth.currentUser;
-        try {
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                const cred = await signInWithCustomToken(auth, __initial_auth_token);
-                setCloudUser(cred.user);
-                return cred.user;
-            }
-        } catch (err) {
-            console.warn('Custom token fallback ke anonymous auth:', err);
-        }
-        try {
-            const cred = await signInAnonymously(auth);
-            setCloudUser(cred.user);
-            return cred.user;
-        } catch (err) {
-            console.error('Firebase anonymous auth error:', err);
-            return null;
-        }
-    };
-
+    // Sinkronisasi Awal & Realtime Lintas Perangkat (Supabase)
     useEffect(() => {
-        if (!auth) return;
-        ensureCloudAuthUser();
-        const unsubscribe = onAuthStateChanged(auth, (u) => {
-            if (u) {
-                setCloudUser(u);
-            } else {
-                ensureCloudAuthUser();
-            }
-        });
-        return () => unsubscribe();
-    }, []);
+        if (!supabase) return;
+        let isMounted = true;
 
-    // Sinkronisasi Pengaturan QRIS & PIN Pemilik dari Cloud (Lintas Perangkat)
-    useEffect(() => {
-        if (!db || !cloudUser) return;
-        const qrisDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'qris');
-        const unsubscribe = onSnapshot(
-            qrisDocRef,
-            (snap) => {
-                if (snap.exists()) {
-                    const data = snap.data();
-                    if (typeof data.imageDataUrl === 'string') {
-                        setCustomQrisImage(data.imageDataUrl);
+        const loadInitialCloudData = async () => {
+            try {
+                const [
+                    settingsRes,
+                    ordersRes,
+                    customersRes,
+                    chatsRes,
+                    incomesRes,
+                    expensesRes
+                ] = await Promise.all([
+                    supabase.from('chesa_settings').select('*'),
+                    supabase.from('chesa_orders').select('*'),
+                    supabase.from('chesa_customers').select('*'),
+                    supabase.from('chesa_chats').select('*'),
+                    supabase.from('chesa_manual_incomes').select('*'),
+                    supabase.from('chesa_expenses').select('*')
+                ]);
+
+                if (!isMounted) return;
+
+                const firstError =
+                    settingsRes.error ||
+                    ordersRes.error ||
+                    customersRes.error ||
+                    chatsRes.error ||
+                    incomesRes.error ||
+                    expensesRes.error;
+
+                if (firstError) {
+                    console.error('Supabase initial fetch error:', firstError);
+                    setIsCloudConnected(false);
+                    setCloudSyncError('Koneksi cloud terganggu. Periksa jaringan internet.');
+                    return;
+                }
+
+                // 1. Pengaturan QRIS & PIN Pemilik
+                const qrisRow = (settingsRes.data || []).find((r) => r.id === 'qris');
+                if (qrisRow?.data) {
+                    if (typeof qrisRow.data.imageDataUrl === 'string') {
+                        setCustomQrisImage(qrisRow.data.imageDataUrl);
                     }
-                    if (typeof data.adminPinHash === 'string') {
-                        setAdminPinHash(data.adminPinHash);
+                    if (typeof qrisRow.data.adminPinHash === 'string') {
+                        setAdminPinHash(qrisRow.data.adminPinHash);
                     }
                 }
-            },
-            (err) => {
-                console.error('Firestore settings sync error:', err);
-                setCloudSyncError('Gagal menyinkronkan pengaturan cloud.');
-            }
-        );
-        return () => unsubscribe();
-    }, [cloudUser]);
 
-    // Sinkronisasi Pesanan (Firestore -> State Lintas Perangkat)
-    useEffect(() => {
-        if (!db || !cloudUser) return;
-        const ordersColRef = collection(db, 'artifacts', appId, 'public', 'data', 'orders');
-        const unsubscribe = onSnapshot(
-            ordersColRef,
-            (snapshot) => {
-                setIsCloudConnected(true);
-                setCloudSyncError('');
-                const cloudOrders = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+                // 2. Pesanan
+                const cloudOrders = (ordersRes.data || []).map((row) => ({
+                    id: row.id,
+                    ...(row.data || {})
+                }));
                 cloudOrders.sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0));
                 setOrders(cloudOrders);
-            },
-            (err) => {
-                console.error('Firestore orders sync error:', err);
-                setIsCloudConnected(false);
-                setCloudSyncError('Koneksi cloud terganggu. Periksa jaringan internet.');
-            }
-        );
-        return () => unsubscribe();
-    }, [cloudUser]);
 
-    // Sinkronisasi Database Pelanggan (Firestore -> State Lintas Perangkat)
-    useEffect(() => {
-        if (!db || !cloudUser) return;
-        const custColRef = collection(db, 'artifacts', appId, 'public', 'data', 'customers');
-        const unsubscribe = onSnapshot(
-            custColRef,
-            (snapshot) => {
-                const cloudCusts = snapshot.docs.map((d) => ({ normalizedPhone: d.id, ...d.data() }));
+                // 3. Database Pelanggan
+                const cloudCusts = (customersRes.data || []).map((row) => ({
+                    normalizedPhone: row.id,
+                    ...(row.data || {})
+                }));
                 cloudCusts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
                 setCustomersList(cloudCusts);
-            },
-            (err) => {
-                console.error('Firestore customers sync error:', err);
-            }
-        );
-        return () => unsubscribe();
-    }, [cloudUser]);
 
-    // Sinkronisasi Database Live Chat (Firestore -> State Lintas Perangkat)
-    useEffect(() => {
-        if (!db || !cloudUser) return;
-        const chatColRef = collection(db, 'artifacts', appId, 'public', 'data', 'chats');
-        const unsubscribe = onSnapshot(
-            chatColRef,
-            (snapshot) => {
+                // 4. Live Chat
                 const nextChats = {};
-                snapshot.docs.forEach((d) => {
-                    const data = d.data();
-                    if (Array.isArray(data.messages)) {
-                        nextChats[d.id] = data.messages;
+                (chatsRes.data || []).forEach((row) => {
+                    if (row.data && Array.isArray(row.data.messages)) {
+                        nextChats[row.id] = row.data.messages;
                     }
                 });
                 setChatsByOrder(nextChats);
-            },
-            (err) => {
-                console.error('Firestore chats sync error:', err);
-            }
-        );
-        return () => unsubscribe();
-    }, [cloudUser]);
 
-    // Sinkronisasi Pemasukan Manual / Walk-in Outlet (Firestore -> State Lintas Perangkat)
-    useEffect(() => {
-        if (!db || !cloudUser) return;
-        const incomeColRef = collection(db, 'artifacts', appId, 'public', 'data', 'manual_incomes');
-        const unsubscribe = onSnapshot(
-            incomeColRef,
-            (snapshot) => {
-                const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-                list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-                setManualIncomes(list);
-            },
-            (err) => {
-                console.error('Firestore manual_incomes sync error:', err);
-            }
-        );
-        return () => unsubscribe();
-    }, [cloudUser]);
+                // 5. Pemasukan Manual / Walk-in Outlet
+                const cloudIncomes = (incomesRes.data || []).map((row) => ({
+                    id: row.id,
+                    ...(row.data || {})
+                }));
+                cloudIncomes.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                setManualIncomes(cloudIncomes);
 
-    // Sinkronisasi Pengeluaran Operasional (Firestore -> State Lintas Perangkat)
-    useEffect(() => {
-        if (!db || !cloudUser) return;
-        const expColRef = collection(db, 'artifacts', appId, 'public', 'data', 'expenses');
-        const unsubscribe = onSnapshot(
-            expColRef,
-            (snapshot) => {
-                const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-                list.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-                setExpensesList(list);
-            },
-            (err) => {
-                console.error('Firestore expenses sync error:', err);
+                // 6. Pengeluaran Operasional
+                const cloudExpenses = (expensesRes.data || []).map((row) => ({
+                    id: row.id,
+                    ...(row.data || {})
+                }));
+                cloudExpenses.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                setExpensesList(cloudExpenses);
+
+                setIsCloudConnected(true);
+                setCloudSyncError('');
+            } catch (err) {
+                if (!isMounted) return;
+                console.error('Supabase initial sync error:', err);
+                setIsCloudConnected(false);
+                setCloudSyncError('Koneksi cloud terganggu. Periksa jaringan internet.');
             }
-        );
-        return () => unsubscribe();
-    }, [cloudUser]);
+        };
+
+        loadInitialCloudData();
+
+        const channel = supabase
+            .channel('chesa-realtime')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chesa_orders' },
+                (payload) => {
+                    if (payload.eventType === 'DELETE') {
+                        const deletedId = payload.old?.id;
+                        if (!deletedId) return;
+                        setOrders((prev) => prev.filter((o) => o.id !== deletedId));
+                        return;
+                    }
+                    const row = payload.new;
+                    if (!row?.id) return;
+                    const item = { id: row.id, ...(row.data || {}) };
+                    setOrders((prev) => {
+                        const next = [item, ...prev.filter((o) => o.id !== item.id)];
+                        next.sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0));
+                        return next;
+                    });
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chesa_customers' },
+                (payload) => {
+                    if (payload.eventType === 'DELETE') {
+                        const deletedId = payload.old?.id;
+                        if (!deletedId) return;
+                        setCustomersList((prev) =>
+                            prev.filter((c) => c.normalizedPhone !== deletedId)
+                        );
+                        return;
+                    }
+                    const row = payload.new;
+                    if (!row?.id) return;
+                    const item = { normalizedPhone: row.id, ...(row.data || {}) };
+                    setCustomersList((prev) => {
+                        const next = [
+                            item,
+                            ...prev.filter((c) => c.normalizedPhone !== item.normalizedPhone)
+                        ];
+                        next.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                        return next;
+                    });
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chesa_chats' },
+                (payload) => {
+                    if (payload.eventType === 'DELETE') {
+                        const deletedId = payload.old?.id;
+                        if (!deletedId) return;
+                        setChatsByOrder((prev) => {
+                            const copy = { ...prev };
+                            delete copy[deletedId];
+                            return copy;
+                        });
+                        return;
+                    }
+                    const row = payload.new;
+                    if (row?.id && row?.data && Array.isArray(row.data.messages)) {
+                        setChatsByOrder((prev) => ({
+                            ...prev,
+                            [row.id]: row.data.messages
+                        }));
+                    }
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chesa_manual_incomes' },
+                (payload) => {
+                    if (payload.eventType === 'DELETE') {
+                        const deletedId = payload.old?.id;
+                        if (!deletedId) return;
+                        setManualIncomes((prev) => prev.filter((m) => m.id !== deletedId));
+                        return;
+                    }
+                    const row = payload.new;
+                    if (!row?.id) return;
+                    const item = { id: row.id, ...(row.data || {}) };
+                    setManualIncomes((prev) => {
+                        const next = [item, ...prev.filter((m) => m.id !== item.id)];
+                        next.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                        return next;
+                    });
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chesa_expenses' },
+                (payload) => {
+                    if (payload.eventType === 'DELETE') {
+                        const deletedId = payload.old?.id;
+                        if (!deletedId) return;
+                        setExpensesList((prev) => prev.filter((e) => e.id !== deletedId));
+                        return;
+                    }
+                    const row = payload.new;
+                    if (!row?.id) return;
+                    const item = { id: row.id, ...(row.data || {}) };
+                    setExpensesList((prev) => {
+                        const next = [item, ...prev.filter((e) => e.id !== item.id)];
+                        next.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                        return next;
+                    });
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chesa_settings' },
+                (payload) => {
+                    if (payload.eventType === 'DELETE') {
+                        if (payload.old?.id === 'qris') {
+                            setCustomQrisImage('');
+                            setAdminPinHash('');
+                        }
+                        return;
+                    }
+                    const row = payload.new;
+                    if (row?.id === 'qris' && row?.data) {
+                        if (typeof row.data.imageDataUrl === 'string') {
+                            setCustomQrisImage(row.data.imageDataUrl);
+                        }
+                        if (typeof row.data.adminPinHash === 'string') {
+                            setAdminPinHash(row.data.adminPinHash);
+                        }
+                    }
+                }
+            )
+            .subscribe();
+
+        return () => {
+            isMounted = false;
+            supabase.removeChannel(channel);
+        };
+    }, []);
 
     useEffect(() => {
         const handleRouteChange = () => {
@@ -2090,19 +2157,17 @@ export default function App() {
     };
 
     const syncOrderToCloud = async (orderObj) => {
-        if (!db) {
+        if (!supabase) {
             triggerToast('Mode Offline', 'Konfigurasi cloud tidak tersedia di lingkungan ini.');
             return;
         }
-        const activeUser = await ensureCloudAuthUser();
-        if (!activeUser) {
-            triggerToast('Gagal Terhubung ke Server', 'Tidak dapat mengautentikasi sesi cloud.');
-            return;
-        }
         try {
-            const cleanOrder = sanitizeForFirestore(orderObj);
-            const orderDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'orders', cleanOrder.id);
-            await setDoc(orderDocRef, cleanOrder, { merge: true });
+            const { error } = await supabase.from('chesa_orders').upsert({
+                id: orderObj.id,
+                data: orderObj,
+                updated_at: new Date().toISOString()
+            });
+            if (error) throw error;
         } catch (err) {
             console.error('Gagal sinkronisasi order ke cloud:', err);
             triggerToast('Gagal Menyimpan ke Cloud', 'Periksa koneksi internet Anda lalu coba lagi.');
@@ -2149,24 +2214,16 @@ export default function App() {
             console.error('Gagal menyimpan sesi akun pelanggan:', err);
         }
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const cleanProfile = sanitizeForFirestore(accountPayload);
-                    const custDocRef = doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'customers',
-                        normalizedPhone
-                    );
-                    await setDoc(custDocRef, cleanProfile, { merge: true });
-                } catch (err) {
-                    console.error('Gagal menyimpan profil pelanggan ke cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { error } = await supabase.from('chesa_customers').upsert({
+                    id: normalizedPhone,
+                    data: accountPayload,
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menyimpan profil pelanggan ke cloud:', err);
             }
         }
         return accountPayload;
@@ -2182,17 +2239,18 @@ export default function App() {
         }
 
         let existingCloud = null;
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const snap = await getDoc(
-                        doc(db, 'artifacts', appId, 'public', 'data', 'customers', normalizedPhone)
-                    );
-                    if (snap.exists()) existingCloud = snap.data();
-                } catch (err) {
-                    console.error('Cek duplikat akun cloud:', err);
+        if (supabase) {
+            try {
+                const { data: row, error } = await supabase
+                    .from('chesa_customers')
+                    .select('id, data')
+                    .eq('id', normalizedPhone)
+                    .maybeSingle();
+                if (!error && row?.data) {
+                    existingCloud = { normalizedPhone: row.id, ...row.data };
                 }
+            } catch (err) {
+                console.error('Cek duplikat akun cloud:', err);
             }
         }
 
@@ -2216,26 +2274,18 @@ export default function App() {
 
         let loadedProfile = null;
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const custDocRef = doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'customers',
-                        normalizedPhone
-                    );
-                    const snap = await getDoc(custDocRef);
-                    if (snap.exists()) {
-                        loadedProfile = snap.data();
-                    }
-                } catch (err) {
-                    console.error('Gagal memuat akun pelanggan dari cloud:', err);
+        if (supabase) {
+            try {
+                const { data: row, error } = await supabase
+                    .from('chesa_customers')
+                    .select('id, data')
+                    .eq('id', normalizedPhone)
+                    .maybeSingle();
+                if (!error && row?.data) {
+                    loadedProfile = { normalizedPhone: row.id, ...row.data };
                 }
+            } catch (err) {
+                console.error('Gagal memuat akun pelanggan dari cloud:', err);
             }
         }
 
@@ -2308,49 +2358,43 @@ export default function App() {
             timestamp: Date.now()
         };
 
-        let updatedThread = [];
-        setChatsByOrder((prev) => {
-            const existing = Array.isArray(prev[orderId]) ? prev[orderId] : [];
-            const isFirstCustomerMessage =
-                senderRole === 'customer' && !existing.some((m) => m.senderRole === 'customer');
+        const existing = Array.isArray(chatsByOrder[orderId]) ? chatsByOrder[orderId] : [];
+        const isFirstCustomerMessage =
+            senderRole === 'customer' && !existing.some((m) => m.senderRole === 'customer');
 
-            updatedThread = [...existing, newMsg];
+        const updatedThread = [...existing, newMsg];
 
-            if (isFirstCustomerMessage) {
-                const cleanSender = (senderName || '').trim();
-                const isGenericVisitor =
-                    !cleanSender || cleanSender.toLowerCase() === 'pengunjung website';
-                const greetingHeader = isGenericVisitor
-                    ? 'Hai, Kak! 👋'
-                    : `Hai, Kak ${cleanSender}! 👋`;
+        if (isFirstCustomerMessage) {
+            const cleanSender = (senderName || '').trim();
+            const isGenericVisitor =
+                !cleanSender || cleanSender.toLowerCase() === 'pengunjung website';
+            const greetingHeader = isGenericVisitor
+                ? 'Hai, Kak! 👋'
+                : `Hai, Kak ${cleanSender}! 👋`;
 
-                const autoReplyMsg = {
-                    id: `MSG-AUTO-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
-                    senderRole: 'admin',
-                    senderName: 'Admin Otomatis Chesa Laundry',
-                    text: `${greetingHeader} Selamat datang di Chesa Laundry! 🧺 Ada yang bisa kami bantu hari ini?\n\nPesan Kakak sudah kami terima, ya! Admin kami akan segera menghubungi Kakak untuk membantu menjawab pertanyaan seputar layanan laundry kami.\n\nButuh respon lebih cepat? Langsung hubungi WhatsApp kami di ${OUTLET_INFO.phoneDisplay}.\n\n📍 Jl. Durian Raya No. 15A, Pedalangan.\n\nYuk, percayakan urusan pakaian bersih dan wangi kepada Chesa Laundry! ✨\n\nChesa Laundry, solusi praktis untuk pakaian bersih setiap hari!`,
-                    timeStr: nowTime,
-                    timestamp: Date.now() + 1
-                };
-                updatedThread.push(autoReplyMsg);
-            }
+            const autoReplyMsg = {
+                id: `MSG-AUTO-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
+                senderRole: 'admin',
+                senderName: 'Admin Otomatis Chesa Laundry',
+                text: `${greetingHeader} Selamat datang di Chesa Laundry! 🧺 Ada yang bisa kami bantu hari ini?\n\nPesan Kakak sudah kami terima, ya! Admin kami akan segera menghubungi Kakak untuk membantu menjawab pertanyaan seputar layanan laundry kami.\n\nButuh respon lebih cepat? Langsung hubungi WhatsApp kami di ${OUTLET_INFO.phoneDisplay}.\n\n📍 Jl. Durian Raya No. 15A, Pedalangan.\n\nYuk, percayakan urusan pakaian bersih dan wangi kepada Chesa Laundry! ✨\n\nChesa Laundry, solusi praktis untuk pakaian bersih setiap hari!`,
+                timeStr: nowTime,
+                timestamp: Date.now() + 1
+            };
+            updatedThread.push(autoReplyMsg);
+        }
 
-            return { ...prev, [orderId]: updatedThread };
-        });
+        setChatsByOrder((prev) => ({ ...prev, [orderId]: updatedThread }));
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const chatDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'chats', orderId);
-                    await setDoc(
-                        chatDocRef,
-                        sanitizeForFirestore({ messages: updatedThread, updatedAt: Date.now() }),
-                        { merge: true }
-                    );
-                } catch (err) {
-                    console.error('Gagal menyimpan pesan chat ke cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { error } = await supabase.from('chesa_chats').upsert({
+                    id: orderId,
+                    data: { messages: updatedThread, updatedAt: Date.now() },
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menyimpan pesan chat ke cloud:', err);
             }
         }
     };
@@ -2368,23 +2412,16 @@ export default function App() {
 
         setManualIncomes((prev) => [newEntry, ...prev]);
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const docRef = doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'manual_incomes',
-                        newEntry.id
-                    );
-                    await setDoc(docRef, sanitizeForFirestore(newEntry));
-                } catch (err) {
-                    console.error('Gagal menyimpan pemasukan manual ke cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { error } = await supabase.from('chesa_manual_incomes').upsert({
+                    id: newEntry.id,
+                    data: newEntry,
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menyimpan pemasukan manual ke cloud:', err);
             }
         }
 
@@ -2397,16 +2434,15 @@ export default function App() {
     const handleDeleteManualIncome = async (entryId) => {
         setManualIncomes((prev) => prev.filter((item) => item.id !== entryId));
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    await deleteDoc(
-                        doc(db, 'artifacts', appId, 'public', 'data', 'manual_incomes', entryId)
-                    );
-                } catch (err) {
-                    console.error('Gagal menghapus pemasukan manual dari cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { error } = await supabase
+                    .from('chesa_manual_incomes')
+                    .delete()
+                    .eq('id', entryId);
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menghapus pemasukan manual dari cloud:', err);
             }
         }
 
@@ -2425,23 +2461,16 @@ export default function App() {
 
         setExpensesList((prev) => [newExp, ...prev]);
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const docRef = doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'expenses',
-                        newExp.id
-                    );
-                    await setDoc(docRef, sanitizeForFirestore(newExp));
-                } catch (err) {
-                    console.error('Gagal menyimpan pengeluaran ke cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { error } = await supabase.from('chesa_expenses').upsert({
+                    id: newExp.id,
+                    data: newExp,
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menyimpan pengeluaran ke cloud:', err);
             }
         }
 
@@ -2454,16 +2483,15 @@ export default function App() {
     const handleDeleteExpense = async (expId) => {
         setExpensesList((prev) => prev.filter((item) => item.id !== expId));
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    await deleteDoc(
-                        doc(db, 'artifacts', appId, 'public', 'data', 'expenses', expId)
-                    );
-                } catch (err) {
-                    console.error('Gagal menghapus pengeluaran dari cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { error } = await supabase
+                    .from('chesa_expenses')
+                    .delete()
+                    .eq('id', expId);
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menghapus pengeluaran dari cloud:', err);
             }
         }
 
@@ -2578,27 +2606,28 @@ export default function App() {
         const newHash = await sha256Hex(clean);
         setAdminPinHash(newHash);
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const settingsDocRef = doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'settings',
-                        'qris'
-                    );
-                    await setDoc(
-                        settingsDocRef,
-                        sanitizeForFirestore({ adminPinHash: newHash, updatedAt: Date.now() }),
-                        { merge: true }
-                    );
-                } catch (err) {
-                    console.error('Gagal menyimpan PIN admin ke cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { data: existingSetting } = await supabase
+                    .from('chesa_settings')
+                    .select('data')
+                    .eq('id', 'qris')
+                    .maybeSingle();
+                const mergedData = {
+                    ...(existingSetting?.data || {
+                        imageDataUrl: customQrisImage || ''
+                    }),
+                    adminPinHash: newHash,
+                    updatedAt: Date.now()
+                };
+                const { error } = await supabase.from('chesa_settings').upsert({
+                    id: 'qris',
+                    data: mergedData,
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal menyimpan PIN admin ke cloud:', err);
             }
         }
 
@@ -2612,27 +2641,28 @@ export default function App() {
     const handleSaveCustomQrisImage = async (dataUrl) => {
         setCustomQrisImage(dataUrl);
 
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    const settingsDocRef = doc(
-                        db,
-                        'artifacts',
-                        appId,
-                        'public',
-                        'data',
-                        'settings',
-                        'qris'
-                    );
-                    await setDoc(
-                        settingsDocRef,
-                        sanitizeForFirestore({ imageDataUrl: dataUrl || '', updatedAt: Date.now() }),
-                        { merge: true }
-                    );
-                } catch (err) {
-                    console.error('Gagal sinkronisasi gambar QRIS ke cloud:', err);
-                }
+        if (supabase) {
+            try {
+                const { data: existingSetting } = await supabase
+                    .from('chesa_settings')
+                    .select('data')
+                    .eq('id', 'qris')
+                    .maybeSingle();
+                const mergedData = {
+                    ...(existingSetting?.data || {
+                        adminPinHash: adminPinHash || ''
+                    }),
+                    imageDataUrl: dataUrl || '',
+                    updatedAt: Date.now()
+                };
+                const { error } = await supabase.from('chesa_settings').upsert({
+                    id: 'qris',
+                    data: mergedData,
+                    updated_at: new Date().toISOString()
+                });
+                if (error) throw error;
+            } catch (err) {
+                console.error('Gagal sinkronisasi gambar QRIS ke cloud:', err);
             }
         }
 
@@ -2651,32 +2681,27 @@ export default function App() {
     };
 
     const handleResetDemo = async () => {
-        if (db) {
-            const activeUser = await ensureCloudAuthUser();
-            if (activeUser) {
-                try {
-                    await Promise.all([
-                        ...orders.map((o) =>
-                            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'orders', o.id))
-                        ),
-                        ...customersList.map((c) =>
-                            deleteDoc(
-                                doc(db, 'artifacts', appId, 'public', 'data', 'customers', c.normalizedPhone)
-                            )
-                        ),
-                        ...Object.keys(chatsByOrder).map((threadId) =>
-                            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'chats', threadId))
-                        ),
-                        ...manualIncomes.map((m) =>
-                            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'manual_incomes', m.id))
-                        ),
-                        ...expensesList.map((e) =>
-                            deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'expenses', e.id))
-                        )
-                    ]);
-                } catch (err) {
-                    console.error('Gagal menghapus data cloud saat reset:', err);
-                }
+        if (supabase) {
+            try {
+                await Promise.all([
+                    ...orders.map((o) =>
+                        supabase.from('chesa_orders').delete().eq('id', o.id)
+                    ),
+                    ...customersList.map((c) =>
+                        supabase.from('chesa_customers').delete().eq('id', c.normalizedPhone)
+                    ),
+                    ...Object.keys(chatsByOrder).map((threadId) =>
+                        supabase.from('chesa_chats').delete().eq('id', threadId)
+                    ),
+                    ...manualIncomes.map((m) =>
+                        supabase.from('chesa_manual_incomes').delete().eq('id', m.id)
+                    ),
+                    ...expensesList.map((e) =>
+                        supabase.from('chesa_expenses').delete().eq('id', e.id)
+                    )
+                ]);
+            } catch (err) {
+                console.error('Gagal menghapus data cloud saat reset:', err);
             }
         }
 
