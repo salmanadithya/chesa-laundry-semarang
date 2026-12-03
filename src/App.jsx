@@ -1743,15 +1743,7 @@ function CustomerLandingView({
         OUTLET_INFO.whatsappNumber,
         `Halo Admin Chesa Laundry, saya lupa sandi akun member saya (No. WA: ${phoneInput || '-'
         }). Mohon bantu atur ulang sandi akun saya.`
-    );
-
-    // Di dalam JSX form kartu Auth:
-    // - Input Sandi/PIN menggunakan required, minLength={4}, maxLength={20}, type="password"
-    // - Pada mode 'login', tambahkan tombol:
-    //   <button type="button" onClick={() => { setAuthTab('forgot'); setPinInput(''); setAuthError(''); }}>
-    //     Lupa sandi?
-    //   </button>
-    // - Pada mode 'forgot', tampilkan:
+    );    // - Pada mode 'forgot', tampilkan:
     //   1) Input Nomor WhatsApp terdaftar
     //   2) Input Kode Order (ORD-...) untuk verifikasi mandiri
     //   3) Input Sandi / PIN Baru (minimal 4 karakter)
@@ -1865,10 +1857,11 @@ function CustomerLandingView({
                                     setAuthTab('login');
                                     setAuthError('');
                                 }}
-                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${authTab === 'login'
-                                    ? 'bg-sky-600 text-white shadow-sm'
-                                    : 'text-slate-600 hover:text-slate-900'
-                                    }`}
+                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                                    authTab === 'login'
+                                        ? 'bg-sky-600 text-white shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
                             >
                                 <LogIn className="w-3.5 h-3.5" />
                                 <span>Masuk Akun</span>
@@ -1879,10 +1872,11 @@ function CustomerLandingView({
                                     setAuthTab('register');
                                     setAuthError('');
                                 }}
-                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${authTab === 'register'
-                                    ? 'bg-sky-600 text-white shadow-sm'
-                                    : 'text-slate-600 hover:text-slate-900'
-                                    }`}
+                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                                    authTab === 'register'
+                                        ? 'bg-sky-600 text-white shadow-sm'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
                             >
                                 <UserPlus className="w-3.5 h-3.5" />
                                 <span>Daftar Member Baru</span>
@@ -1893,12 +1887,16 @@ function CustomerLandingView({
                             <h3 className="text-base font-extrabold text-slate-900">
                                 {authTab === 'login'
                                     ? 'Masuk ke Akun Pelanggan'
+                                    : authTab === 'forgot'
+                                    ? 'Atur Ulang Sandi Akun'
                                     : 'Daftar Member Chesa Laundry'}
                             </h3>
                             <p className="text-xs text-slate-500 mt-0.5">
                                 {authTab === 'login'
-                                    ? 'Masukkan nomor WhatsApp yang sudah terdaftar di database untuk memuat alamat & riwayat order Anda.'
-                                    : 'Simpan nama, nomor WA, dan alamat Anda sekali saja ke database agar pesanan berikutnya tinggal 1 klik.'}
+                                    ? 'Masukkan nomor WhatsApp dan sandi yang sudah terdaftar.'
+                                    : authTab === 'forgot'
+                                    ? 'Verifikasi menggunakan Nomor WhatsApp terdaftar dan salah satu Kode Order Anda.'
+                                    : 'Buat akun member dengan sandi minimal 4 karakter agar riwayat & profil Anda aman.'}
                             </p>
                         </div>
 
@@ -1946,22 +1944,56 @@ function CustomerLandingView({
                                 </div>
                             </div>
 
+                            {authTab === 'forgot' && (
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                                        Kode Order Terakhir (Verifikasi Kepemilikan) *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        placeholder="Contoh: ORD-8A12BC34"
+                                        value={resetOrderCodeInput}
+                                        onChange={(e) => setResetOrderCodeInput(e.target.value)}
+                                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                    />
+                                </div>
+                            )}
+
                             <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                    {authTab === 'login'
-                                        ? 'PIN Keamanan (Jika Saat Daftar Mengatur PIN)'
-                                        : 'Buat PIN 4 Digit (Opsional)'}
-                                </label>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="block text-xs font-bold text-slate-700">
+                                        {authTab === 'login'
+                                            ? 'Sandi / PIN *'
+                                            : authTab === 'forgot'
+                                            ? 'Sandi / PIN Baru (Min. 4 Karakter) *'
+                                            : 'Buat Sandi / PIN (Min. 4 Karakter) *'}
+                                    </label>
+                                    {authTab === 'login' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setAuthTab('forgot');
+                                                setPinInput('');
+                                                setAuthError('');
+                                            }}
+                                            className="text-[11px] font-bold text-sky-600 hover:text-sky-700 hover:underline"
+                                        >
+                                            Lupa sandi?
+                                        </button>
+                                    )}
+                                </div>
                                 <div className="relative">
                                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
                                     <input
                                         type="password"
-                                        inputMode="numeric"
-                                        maxLength={4}
-                                        placeholder="••••"
+                                        required
+                                        minLength={4}
+                                        maxLength={20}
+                                        placeholder="Minimal 4 karakter"
                                         value={pinInput}
                                         onChange={(e) => setPinInput(e.target.value)}
-                                        className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs tracking-widest focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                        className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
                                     />
                                 </div>
                             </div>
@@ -1999,7 +2031,7 @@ function CustomerLandingView({
                                                 onClick={() => setShowPrivacyModal(true)}
                                                 className="font-bold text-sky-700 underline hover:text-sky-800"
                                             >
-                                                Kebijakan Privasi &amp; Perlindungan Data (UU PDP)
+                                                Kebijakan Privasi & Perlindungan Data (UU PDP)
                                             </button>{' '}
                                             Chesa Laundry.
                                         </label>
@@ -2021,7 +2053,11 @@ function CustomerLandingView({
                                     <>
                                         <CheckCircle2 className="w-4 h-4" />
                                         <span>
-                                            {authTab === 'login' ? 'Masuk & Mulai Order' : 'Simpan Akun & Mulai Order'}
+                                            {authTab === 'login'
+                                                ? 'Masuk & Mulai Order'
+                                                : authTab === 'forgot'
+                                                ? 'Simpan Sandi Baru & Masuk'
+                                                : 'Simpan Akun & Mulai Order'}
                                         </span>
                                     </>
                                 )}
@@ -2029,8 +2065,31 @@ function CustomerLandingView({
                         </form>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-                        <span>Belum punya akun? Klik tab "Daftar Member Baru" di atas.</span>
+                    <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                        {authTab === 'forgot' ? (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setAuthTab('login');
+                                        setAuthError('');
+                                    }}
+                                    className="font-bold text-sky-600 hover:underline"
+                                >
+                                    ← Kembali ke Masuk Akun
+                                </button>
+                                <a
+                                    href={waResetFallbackUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-bold text-emerald-700 hover:underline"
+                                >
+                                    Lupa kode order? Reset via WA Admin
+                                </a>
+                            </>
+                        ) : (
+                            <span>Belum punya akun? Klik tab "Daftar Member Baru" di atas.</span>
+                        )}
                     </div>
                 </div>
             </div>
