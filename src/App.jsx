@@ -879,8 +879,8 @@ function CustomerInteractiveMap({
                 <div className="relative flex flex-col items-center -mt-10">
                     <div
                         className={`mb-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold shadow-lg border transition-all max-w-[240px] truncate ${isDraggingMap
-                                ? 'bg-slate-900/95 text-amber-300 border-amber-400 scale-95'
-                                : 'bg-white text-slate-900 border-slate-200'
+                            ? 'bg-slate-900/95 text-amber-300 border-amber-400 scale-95'
+                            : 'bg-white text-slate-900 border-slate-200'
                             }`}
                     >
                         {isDraggingMap ? 'Lepas untuk mengunci titik...' : `📍 ${detectedPlaceName}`}
@@ -1124,15 +1124,15 @@ function normalizeOrderRecord(raw) {
         raw.createdAt ||
         (raw.created_at
             ? new Date(raw.created_at).toLocaleTimeString('id-ID', {
-                  hour: '2-digit',
-                  minute: '2-digit'
-              }) + ' WIB'
+                hour: '2-digit',
+                minute: '2-digit'
+            }) + ' WIB'
             : '');
     const rawItems = Array.isArray(raw.order_items)
         ? raw.order_items
         : Array.isArray(raw.items)
-        ? raw.items
-        : [];
+            ? raw.items
+            : [];
 
     return {
         id,
@@ -1410,8 +1410,8 @@ function OrderChatModal({ order, viewerRole, viewerName, messages, onSendMessage
                                     </span>
                                     <div
                                         className={`max-w-[82%] px-3.5 py-2 rounded-2xl text-xs whitespace-pre-line break-words leading-relaxed shadow-sm ${isMine
-                                                ? 'bg-sky-600 text-white rounded-br-sm'
-                                                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                                            ? 'bg-sky-600 text-white rounded-br-sm'
+                                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                             }`}
                                     >
                                         {renderFormattedChatMessage(msg.text)}
@@ -1591,8 +1591,8 @@ function FloatingWebsiteChatWidget({
                                     </span>
                                     <div
                                         className={`max-w-[82%] px-3 py-2 rounded-2xl text-xs whitespace-pre-line break-words leading-relaxed shadow-sm ${isMine
-                                                ? 'bg-sky-600 text-white rounded-br-sm'
-                                                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                                            ? 'bg-sky-600 text-white rounded-br-sm'
+                                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                             }`}
                                     >
                                         {renderFormattedChatMessage(msg.text)}
@@ -1652,13 +1652,15 @@ function FloatingWebsiteChatWidget({
 function CustomerLandingView({
     onLoginAccount,
     onRegisterAccount,
+    onResetCustomerPin,
     onContinueAsGuest,
     triggerToast
 }) {
-    const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
+    const [authTab, setAuthTab] = useState('login'); // 'login' | 'register' | 'forgot'
     const [phoneInput, setPhoneInput] = useState('');
     const [nameInput, setNameInput] = useState('');
     const [pinInput, setPinInput] = useState('');
+    const [resetOrderCodeInput, setResetOrderCodeInput] = useState('');
     const [addressInput, setAddressInput] = useState('');
     const [pdpConsent, setPdpConsent] = useState(false);
     const [showPrivacyModal, setShowPrivacyModal] = useState(false);
@@ -1669,12 +1671,12 @@ function CustomerLandingView({
         e.preventDefault();
         setAuthError('');
 
-        if (!phoneInput.trim()) {
-            setAuthError('Nomor WhatsApp wajib diisi.');
+        if (!phoneInput.trim() || !isValidIndonesianPhone(phoneInput)) {
+            setAuthError('Masukkan Nomor WhatsApp Indonesia yang valid (contoh: 081219608267).');
             return;
         }
-        if (!isValidIndonesianPhone(phoneInput)) {
-            setAuthError('Masukkan Nomor WhatsApp Indonesia yang valid (contoh: 081219608267).');
+        if (pinInput.trim().length < 4) {
+            setAuthError('Sandi / PIN wajib diisi minimal 4 karakter.');
             return;
         }
 
@@ -1684,11 +1686,28 @@ function CustomerLandingView({
                 const res = await onLoginAccount(phoneInput, pinInput);
                 if (!res.ok) {
                     setAuthError(res.message);
+                    if (res.code === 'PIN_NOT_SET') {
+                        setAuthTab('forgot');
+                    }
                     return;
                 }
                 triggerToast(
                     `Selamat Datang Kembali, ${res.profile.customerName}!`,
                     'Data profil, alamat penjemputan, dan riwayat cucian Anda berhasil dimuat.'
+                );
+            } else if (authTab === 'forgot') {
+                const res = await onResetCustomerPin({
+                    phone: phoneInput,
+                    orderCode: resetOrderCodeInput,
+                    newPin: pinInput
+                });
+                if (!res.ok) {
+                    setAuthError(res.message);
+                    return;
+                }
+                triggerToast(
+                    'Sandi Berhasil Diatur Ulang!',
+                    `Selamat datang kembali, ${res.profile.customerName}. Anda otomatis masuk dengan sandi baru.`
                 );
             } else {
                 if (!nameInput.trim()) {
@@ -1712,13 +1731,31 @@ function CustomerLandingView({
                 }
                 triggerToast(
                     `Pendaftaran Berhasil, ${res.profile.customerName}!`,
-                    'Akun member Anda sudah tersimpan ke database Chesa Laundry.'
+                    'Akun & sandi Anda sudah tersimpan aman ke database Chesa Laundry.'
                 );
             }
         } finally {
             setIsSubmitting(false);
         }
     };
+
+    const waResetFallbackUrl = buildWhatsAppUrl(
+        OUTLET_INFO.whatsappNumber,
+        `Halo Admin Chesa Laundry, saya lupa sandi akun member saya (No. WA: ${phoneInput || '-'
+        }). Mohon bantu atur ulang sandi akun saya.`
+    );
+
+    // Di dalam JSX form kartu Auth:
+    // - Input Sandi/PIN menggunakan required, minLength={4}, maxLength={20}, type="password"
+    // - Pada mode 'login', tambahkan tombol:
+    //   <button type="button" onClick={() => { setAuthTab('forgot'); setPinInput(''); setAuthError(''); }}>
+    //     Lupa sandi?
+    //   </button>
+    // - Pada mode 'forgot', tampilkan:
+    //   1) Input Nomor WhatsApp terdaftar
+    //   2) Input Kode Order (ORD-...) untuk verifikasi mandiri
+    //   3) Input Sandi / PIN Baru (minimal 4 karakter)
+    //   4) Tautan alternatif "Belum pernah order / lupa kode order? Minta reset ke Admin via WhatsApp" -> href={waResetFallbackUrl}
 
     const orderSteps = [
         {
@@ -1829,8 +1866,8 @@ function CustomerLandingView({
                                     setAuthError('');
                                 }}
                                 className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${authTab === 'login'
-                                        ? 'bg-sky-600 text-white shadow-sm'
-                                        : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-sky-600 text-white shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
                                     }`}
                             >
                                 <LogIn className="w-3.5 h-3.5" />
@@ -1843,8 +1880,8 @@ function CustomerLandingView({
                                     setAuthError('');
                                 }}
                                 className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${authTab === 'register'
-                                        ? 'bg-sky-600 text-white shadow-sm'
-                                        : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-sky-600 text-white shadow-sm'
+                                    : 'text-slate-600 hover:text-slate-900'
                                     }`}
                             >
                                 <UserPlus className="w-3.5 h-3.5" />
@@ -2764,935 +2801,832 @@ export default function App() {
         }
     };
 
-    const handleLogoutCustomerAccount = () => {
-        setCustomerAccount(null);
-        setHasEnteredPortal(false);
-        setMyOrderIds([]);
-        if (!isAdminAuthenticated) {
-            setOrders([]);
+    const handleLoginCustomerAccount = async (phoneInput, pinInput = '') => {
+        // ... biarkan kode yang sudah ada sampai bagian catch ...
+    } catch (err) {
+        console.error('Error member_login:', err);
+        return { ok: false, message: 'Terjadi gangguan jaringan saat login member.' };
+    }
+}; // <--- TEMPEL DI BAWAH TANDA TUTUP INI
+
+const handleResetCustomerPin = async ({ phone, orderCode, newPin }) => {
+    const normalizedPhone = normalizePhoneId(phone || '');
+    if (!isValidIndonesianPhone(phone || '')) {
+        return { ok: false, message: 'Masukkan Nomor WhatsApp Indonesia yang valid.' };
+    }
+    if (!orderCode || !orderCode.trim()) {
+        return { ok: false, message: 'Kode Order (ORD-...) wajib diisi untuk verifikasi.' };
+    }
+    if (!newPin || newPin.trim().length < 4) {
+        return { ok: false, message: 'Sandi baru wajib minimal 4 karakter.' };
+    }
+    if (!supabase) {
+        return { ok: false, message: 'Konfigurasi database Supabase belum tersedia.' };
+    }
+
+    try {
+        const { data, error } = await supabase.rpc('member_reset_pin', {
+            p_phone: normalizedPhone,
+            p_order_code: orderCode.trim().toUpperCase(),
+            p_new_pin: newPin.trim()
+        });
+
+        if (error || !data || data.ok === false) {
+            return {
+                ok: false,
+                message:
+                    data?.message ||
+                    error?.message ||
+                    'Gagal mengatur ulang sandi. Periksa kembali No. WA dan Kode Order Anda.'
+            };
         }
+
+        const rawProfile = data.customer || {};
+        const loadedProfile = normalizeCustomerRecord({
+            ...rawProfile,
+            normalized_phone: rawProfile.normalized_phone || normalizedPhone
+        });
+
+        setCustomerAccount(loadedProfile);
+        setHasEnteredPortal(true);
         try {
-            sessionStorage.removeItem(CUSTOMER_ACCOUNT_KEY);
-        } catch (err) {
+            sessionStorage.setItem(CUSTOMER_ACCOUNT_KEY, JSON.stringify(loadedProfile));
+        } catch {
             // abaikan
         }
-        triggerToast('Keluar dari Akun', 'Kembali ke halaman awal Chesa Laundry.');
+
+        await loadMemberOrders(normalizedPhone);
+        return { ok: true, profile: loadedProfile };
+    } catch (err) {
+        console.error('Error member_reset_pin:', err);
+        return { ok: false, message: 'Terjadi gangguan jaringan saat mengatur ulang sandi.' };
+    }
+};
+
+const handleLogoutCustomerAccount = () => {
+    setCustomerAccount(null);
+    setHasEnteredPortal(false);
+    setMyOrderIds([]);
+    if (!isAdminAuthenticated) {
+        setOrders([]);
+    }
+    try {
+        sessionStorage.removeItem(CUSTOMER_ACCOUNT_KEY);
+    } catch (err) {
+        // abaikan
+    }
+    triggerToast('Keluar dari Akun', 'Kembali ke halaman awal Chesa Laundry.');
+};
+
+const handleSendChatMessage = async (orderId, senderRole, senderName, text) => {
+    const trimmed = (text || '').trim();
+    if (!trimmed || !orderId) return;
+
+    const nowTime =
+        new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+
+    const resolvedSenderName =
+        senderName || (senderRole === 'admin' ? 'Admin Chesa Laundry' : 'Pelanggan');
+
+    const newMsg = {
+        id: `MSG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        senderRole,
+        senderName: resolvedSenderName,
+        text: trimmed,
+        timeStr: nowTime,
+        timestamp: Date.now()
     };
 
-    const handleSendChatMessage = async (orderId, senderRole, senderName, text) => {
-        const trimmed = (text || '').trim();
-        if (!trimmed || !orderId) return;
+    const existing = Array.isArray(chatsByOrder[orderId]) ? chatsByOrder[orderId] : [];
+    const updatedThread = [...existing, newMsg];
 
-        const nowTime =
-            new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+    let botReplyMsg = null;
+    if (senderRole === 'customer') {
+        let matchingOrders = [];
+        if (orderId.startsWith('CS-')) {
+            const phoneDigits = orderId.startsWith('CS-GUEST')
+                ? ''
+                : normalizePhoneId(orderId.slice(3));
+            if (phoneDigits) {
+                matchingOrders = orders.filter(
+                    (o) => normalizePhoneId(o.phone) === phoneDigits
+                );
+            }
+        } else {
+            matchingOrders = orders.filter((o) => o.id === orderId);
+        }
 
-        const resolvedSenderName =
-            senderName || (senderRole === 'admin' ? 'Admin Chesa Laundry' : 'Pelanggan');
-
-        const newMsg = {
-            id: `MSG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            senderRole,
-            senderName: resolvedSenderName,
-            text: trimmed,
+        const botReplyText = generateChesaBotReply(trimmed, senderName, matchingOrders);
+        botReplyMsg = {
+            id: `MSG-BOT-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
+            senderRole: 'admin',
+            senderName: 'Chesa Bot (Asisten Virtual)',
+            text: botReplyText,
             timeStr: nowTime,
-            timestamp: Date.now()
+            timestamp: Date.now() + 1
         };
+        updatedThread.push(botReplyMsg);
+    }
 
-        const existing = Array.isArray(chatsByOrder[orderId]) ? chatsByOrder[orderId] : [];
-        const updatedThread = [...existing, newMsg];
+    setChatsByOrder((prev) => ({ ...prev, [orderId]: updatedThread }));
 
-        let botReplyMsg = null;
-        if (senderRole === 'customer') {
-            let matchingOrders = [];
-            if (orderId.startsWith('CS-')) {
-                const phoneDigits = orderId.startsWith('CS-GUEST')
-                    ? ''
-                    : normalizePhoneId(orderId.slice(3));
-                if (phoneDigits) {
-                    matchingOrders = orders.filter(
-                        (o) => normalizePhoneId(o.phone) === phoneDigits
-                    );
-                }
-            } else {
-                matchingOrders = orders.filter((o) => o.id === orderId);
-            }
+    if (supabase) {
+        try {
+            const { error: msgErr } = await supabase.rpc('send_chat_message', {
+                p_thread_id: orderId,
+                p_sender_role: senderRole,
+                p_sender_name: resolvedSenderName,
+                p_text: trimmed
+            });
+            if (msgErr) throw msgErr;
 
-            const botReplyText = generateChesaBotReply(trimmed, senderName, matchingOrders);
-            botReplyMsg = {
-                id: `MSG-BOT-${Date.now() + 1}-${Math.random().toString(36).slice(2, 6)}`,
-                senderRole: 'admin',
-                senderName: 'Chesa Bot (Asisten Virtual)',
-                text: botReplyText,
-                timeStr: nowTime,
-                timestamp: Date.now() + 1
-            };
-            updatedThread.push(botReplyMsg);
-        }
-
-        setChatsByOrder((prev) => ({ ...prev, [orderId]: updatedThread }));
-
-        if (supabase) {
-            try {
-                const { error: msgErr } = await supabase.rpc('send_chat_message', {
+            if (botReplyMsg) {
+                const { error: botErr } = await supabase.rpc('send_chat_message', {
                     p_thread_id: orderId,
-                    p_sender_role: senderRole,
-                    p_sender_name: resolvedSenderName,
-                    p_text: trimmed
+                    p_sender_role: 'admin',
+                    p_sender_name: botReplyMsg.senderName,
+                    p_text: botReplyMsg.text
                 });
-                if (msgErr) throw msgErr;
-
-                if (botReplyMsg) {
-                    const { error: botErr } = await supabase.rpc('send_chat_message', {
-                        p_thread_id: orderId,
-                        p_sender_role: 'admin',
-                        p_sender_name: botReplyMsg.senderName,
-                        p_text: botReplyMsg.text
-                    });
-                    if (botErr) throw botErr;
-                }
-            } catch (err) {
-                console.error('Gagal menyimpan pesan chat ke server:', err);
+                if (botErr) throw botErr;
             }
+        } catch (err) {
+            console.error('Gagal menyimpan pesan chat ke server:', err);
         }
+    }
+};
+
+const handleAddManualIncome = async (entryData) => {
+    const entryId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : generateSafeId('INC');
+
+    const newEntry = {
+        id: entryId,
+        customerName: entryData.customerName.trim() || 'Pelanggan Walk-in Outlet',
+        description: entryData.description.trim() || 'Cuci Kiloan / Satuan di Outlet',
+        amount: Number(entryData.amount) || 0,
+        paymentMethod: entryData.paymentMethod || 'TUNAI',
+        dateISO: entryData.dateISO || getTodayDateISO(),
+        timestamp: Date.now()
     };
 
-    const handleAddManualIncome = async (entryData) => {
-        const entryId =
-            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-                ? crypto.randomUUID()
-                : generateSafeId('INC');
+    if (supabase) {
+        try {
+            const { data, error } = await supabase
+                .from('manual_incomes')
+                .insert({
+                    id: entryId,
+                    customer_name: newEntry.customerName,
+                    description: newEntry.description,
+                    amount: newEntry.amount,
+                    payment_method: newEntry.paymentMethod,
+                    date_iso: newEntry.dateISO
+                })
+                .select()
+                .single();
+            if (error) throw error;
+            const normalized = normalizeManualIncomeRecord(data) || newEntry;
+            setManualIncomes((prev) => [normalized, ...prev.filter((i) => i.id !== normalized.id)]);
+        } catch (err) {
+            console.error('Gagal menyimpan pemasukan manual ke cloud:', err);
+            triggerToast('Gagal Menyimpan Pemasukan', err.message || 'Periksa sesi admin Anda.');
+            return;
+        }
+    } else {
+        setManualIncomes((prev) => [newEntry, ...prev]);
+    }
 
-        const newEntry = {
-            id: entryId,
-            customerName: entryData.customerName.trim() || 'Pelanggan Walk-in Outlet',
-            description: entryData.description.trim() || 'Cuci Kiloan / Satuan di Outlet',
-            amount: Number(entryData.amount) || 0,
-            paymentMethod: entryData.paymentMethod || 'TUNAI',
-            dateISO: entryData.dateISO || getTodayDateISO(),
-            timestamp: Date.now()
-        };
+    triggerToast(
+        'Pemasukan Dicatat!',
+        `${newEntry.customerName} (${formatRupiah(newEntry.amount)}) masuk ke laporan keuangan.`
+    );
+};
 
-        if (supabase) {
-            try {
-                const { data, error } = await supabase
-                    .from('manual_incomes')
-                    .insert({
-                        id: entryId,
-                        customer_name: newEntry.customerName,
-                        description: newEntry.description,
-                        amount: newEntry.amount,
-                        payment_method: newEntry.paymentMethod,
-                        date_iso: newEntry.dateISO
-                    })
-                    .select()
-                    .single();
-                if (error) throw error;
-                const normalized = normalizeManualIncomeRecord(data) || newEntry;
-                setManualIncomes((prev) => [normalized, ...prev.filter((i) => i.id !== normalized.id)]);
-            } catch (err) {
-                console.error('Gagal menyimpan pemasukan manual ke cloud:', err);
-                triggerToast('Gagal Menyimpan Pemasukan', err.message || 'Periksa sesi admin Anda.');
-                return;
-            }
+const handleDeleteManualIncome = async (entryId) => {
+    if (supabase) {
+        try {
+            const { error } = await supabase
+                .from('manual_incomes')
+                .delete()
+                .eq('id', entryId);
+            if (error) throw error;
+        } catch (err) {
+            console.error('Gagal menghapus pemasukan manual dari cloud:', err);
+            triggerToast('Gagal Menghapus', err.message || 'Periksa sesi admin Anda.');
+            return;
+        }
+    }
+
+    setManualIncomes((prev) => prev.filter((item) => item.id !== entryId));
+    triggerToast('Catatan Dihapus', 'Entri pemasukan manual dihapus dari laporan.');
+};
+
+const handleAddExpense = async (expenseData) => {
+    const expId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : generateSafeId('EXP');
+
+    const newExp = {
+        id: expId,
+        category: expenseData.category || 'Deterjen & Parfum',
+        description: expenseData.description.trim() || 'Belanja Operasional Laundry',
+        amount: Number(expenseData.amount) || 0,
+        dateISO: expenseData.dateISO || getTodayDateISO(),
+        timestamp: Date.now()
+    };
+
+    if (supabase) {
+        try {
+            const { data, error } = await supabase
+                .from('expenses')
+                .insert({
+                    id: expId,
+                    category: newExp.category,
+                    description: newExp.description,
+                    amount: newExp.amount,
+                    date_iso: newExp.dateISO
+                })
+                .select()
+                .single();
+            if (error) throw error;
+            const normalized = normalizeExpenseRecord(data) || newExp;
+            setExpensesList((prev) => [normalized, ...prev.filter((i) => i.id !== normalized.id)]);
+        } catch (err) {
+            console.error('Gagal menyimpan pengeluaran ke cloud:', err);
+            triggerToast('Gagal Menyimpan Pengeluaran', err.message || 'Periksa sesi admin Anda.');
+            return;
+        }
+    } else {
+        setExpensesList((prev) => [newExp, ...prev]);
+    }
+
+    triggerToast(
+        'Pengeluaran Dicatat!',
+        `${newExp.category} (${formatRupiah(newExp.amount)}) dicatat ke pembukuan.`
+    );
+};
+
+const handleDeleteExpense = async (expId) => {
+    if (supabase) {
+        try {
+            const { error } = await supabase
+                .from('expenses')
+                .delete()
+                .eq('id', expId);
+            if (error) throw error;
+        } catch (err) {
+            console.error('Gagal menghapus pengeluaran dari cloud:', err);
+            triggerToast('Gagal Menghapus', err.message || 'Periksa sesi admin Anda.');
+            return;
+        }
+    }
+
+    setExpensesList((prev) => prev.filter((item) => item.id !== expId));
+    triggerToast('Pengeluaran Dihapus', 'Entri pengeluaran dihapus dari pembukuan.');
+};
+
+const switchToAdminMode = () => {
+    try {
+        window.location.hash = '/admin';
+    } catch (err) {
+        console.warn('Hash update skipped:', err);
+    }
+    setIsAdminRoute(true);
+};
+
+const handleSecretLogoTap = () => {
+    setSecretTapCount((prev) => {
+        const next = prev + 1;
+        if (next >= 5) {
+            switchToAdminMode();
+            return 0;
+        }
+        return next;
+    });
+};
+
+const switchToCustomerMode = () => {
+    try {
+        if (window.location.protocol === 'blob:') {
+            window.location.hash = '';
         } else {
-            setManualIncomes((prev) => [newEntry, ...prev]);
+            window.history.replaceState(null, '', window.location.pathname || '/');
         }
-
-        triggerToast(
-            'Pemasukan Dicatat!',
-            `${newEntry.customerName} (${formatRupiah(newEntry.amount)}) masuk ke laporan keuangan.`
-        );
-    };
-
-    const handleDeleteManualIncome = async (entryId) => {
-        if (supabase) {
-            try {
-                const { error } = await supabase
-                    .from('manual_incomes')
-                    .delete()
-                    .eq('id', entryId);
-                if (error) throw error;
-            } catch (err) {
-                console.error('Gagal menghapus pemasukan manual dari cloud:', err);
-                triggerToast('Gagal Menghapus', err.message || 'Periksa sesi admin Anda.');
-                return;
-            }
-        }
-
-        setManualIncomes((prev) => prev.filter((item) => item.id !== entryId));
-        triggerToast('Catatan Dihapus', 'Entri pemasukan manual dihapus dari laporan.');
-    };
-
-    const handleAddExpense = async (expenseData) => {
-        const expId =
-            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-                ? crypto.randomUUID()
-                : generateSafeId('EXP');
-
-        const newExp = {
-            id: expId,
-            category: expenseData.category || 'Deterjen & Parfum',
-            description: expenseData.description.trim() || 'Belanja Operasional Laundry',
-            amount: Number(expenseData.amount) || 0,
-            dateISO: expenseData.dateISO || getTodayDateISO(),
-            timestamp: Date.now()
-        };
-
-        if (supabase) {
-            try {
-                const { data, error } = await supabase
-                    .from('expenses')
-                    .insert({
-                        id: expId,
-                        category: newExp.category,
-                        description: newExp.description,
-                        amount: newExp.amount,
-                        date_iso: newExp.dateISO
-                    })
-                    .select()
-                    .single();
-                if (error) throw error;
-                const normalized = normalizeExpenseRecord(data) || newExp;
-                setExpensesList((prev) => [normalized, ...prev.filter((i) => i.id !== normalized.id)]);
-            } catch (err) {
-                console.error('Gagal menyimpan pengeluaran ke cloud:', err);
-                triggerToast('Gagal Menyimpan Pengeluaran', err.message || 'Periksa sesi admin Anda.');
-                return;
-            }
-        } else {
-            setExpensesList((prev) => [newExp, ...prev]);
-        }
-
-        triggerToast(
-            'Pengeluaran Dicatat!',
-            `${newExp.category} (${formatRupiah(newExp.amount)}) dicatat ke pembukuan.`
-        );
-    };
-
-    const handleDeleteExpense = async (expId) => {
-        if (supabase) {
-            try {
-                const { error } = await supabase
-                    .from('expenses')
-                    .delete()
-                    .eq('id', expId);
-                if (error) throw error;
-            } catch (err) {
-                console.error('Gagal menghapus pengeluaran dari cloud:', err);
-                triggerToast('Gagal Menghapus', err.message || 'Periksa sesi admin Anda.');
-                return;
-            }
-        }
-
-        setExpensesList((prev) => prev.filter((item) => item.id !== expId));
-        triggerToast('Pengeluaran Dihapus', 'Entri pengeluaran dihapus dari pembukuan.');
-    };
-
-    const switchToAdminMode = () => {
+    } catch (err) {
         try {
-            window.location.hash = '/admin';
-        } catch (err) {
-            console.warn('Hash update skipped:', err);
+            window.location.hash = '';
+        } catch (e) {
+            // Abaikan
         }
-        setIsAdminRoute(true);
-    };
+    }
+    setIsAdminRoute(false);
+};
 
-    const handleSecretLogoTap = () => {
-        setSecretTapCount((prev) => {
-            const next = prev + 1;
-            if (next >= 5) {
-                switchToAdminMode();
-                return 0;
-            }
-            return next;
-        });
-    };
+const triggerToast = (title, description) => {
+    setToastMessage({ title, description });
+    setTimeout(() => {
+        setToastMessage(null);
+    }, 4500);
+};
 
-    const switchToCustomerMode = () => {
-        try {
-            if (window.location.protocol === 'blob:') {
-                window.location.hash = '';
-            } else {
-                window.history.replaceState(null, '', window.location.pathname || '/');
-            }
-        } catch (err) {
-            try {
-                window.location.hash = '';
-            } catch (e) {
-                // Abaikan
-            }
+const getCustomerShareUrl = () => window.location.href.split('#')[0];
+const getAdminShareUrl = () => `${window.location.href.split('#')[0]}#/admin`;
+
+const handleCopyUrl = async (urlText, label) => {
+    let copied = false;
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(urlText);
+            copied = true;
         }
-        setIsAdminRoute(false);
-    };
+    } catch (err) {
+        copied = false;
+    }
 
-    const triggerToast = (title, description) => {
-        setToastMessage({ title, description });
-        setTimeout(() => {
-            setToastMessage(null);
-        }, 4500);
-    };
-
-    const getCustomerShareUrl = () => window.location.href.split('#')[0];
-    const getAdminShareUrl = () => `${window.location.href.split('#')[0]}#/admin`;
-
-    const handleCopyUrl = async (urlText, label) => {
-        let copied = false;
+    if (!copied) {
         try {
-            if (navigator.clipboard && window.isSecureContext) {
-                await navigator.clipboard.writeText(urlText);
-                copied = true;
-            }
-        } catch (err) {
+            const textArea = document.createElement('textarea');
+            textArea.value = urlText;
+            textArea.setAttribute('readonly', '');
+            textArea.style.position = 'fixed';
+            textArea.style.top = '-9999px';
+            textArea.style.left = '-9999px';
+            document.body.appendChild(textArea);
+            textArea.select();
+            copied = document.execCommand('copy');
+            document.body.removeChild(textArea);
+        } catch (fallbackErr) {
             copied = false;
         }
+    }
 
-        if (!copied) {
-            try {
-                const textArea = document.createElement('textarea');
-                textArea.value = urlText;
-                textArea.setAttribute('readonly', '');
-                textArea.style.position = 'fixed';
-                textArea.style.top = '-9999px';
-                textArea.style.left = '-9999px';
-                document.body.appendChild(textArea);
-                textArea.select();
-                copied = document.execCommand('copy');
-                document.body.removeChild(textArea);
-            } catch (fallbackErr) {
-                copied = false;
-            }
+    triggerToast(
+        copied ? `${label} Berhasil Disalin!` : `${label} Siap Dibagikan`,
+        urlText
+    );
+};
+
+const handleSaveCustomQrisImage = async (dataUrl) => {
+    setCustomQrisImage(dataUrl);
+
+    if (supabase) {
+        try {
+            await supabase.from('chesa_settings').upsert({
+                id: 'qris',
+                data: {
+                    imageDataUrl: dataUrl || '',
+                    updatedAt: Date.now()
+                },
+                updated_at: new Date().toISOString()
+            });
+        } catch (err) {
+            console.error('Gagal sinkronisasi gambar QRIS ke cloud:', err);
         }
+    }
+
+    triggerToast(
+        dataUrl ? 'Poster QRIS Resmi Tersimpan!' : 'Poster QRIS Direset',
+        dataUrl
+            ? 'Gambar QRIS asli outlet Anda akan langsung tampil di layar pembayaran pelanggan.'
+            : 'Kembali menggunakan generator QRIS standar.'
+    );
+};
+
+const handleAdminLogout = async () => {
+    if (supabase) {
+        try {
+            await supabase.auth.signOut();
+        } catch (err) {
+            console.error('Gagal signOut admin:', err);
+        }
+    }
+    setIsAdminAuthenticated(false);
+    setOrders([]);
+    setCustomersList([]);
+    setChatsByOrder({});
+    setManualIncomes([]);
+    setExpensesList([]);
+    triggerToast('Keluar dari Admin', 'Sesi operator telah dikunci dengan aman.');
+};
+
+const handleResetOperationalCompleted = () => {
+    persistOrders([]);
+    setChatsByOrder({});
+    setManualIncomes([]);
+    setExpensesList([]);
+    setMyOrderIds([]);
+};
+
+const handleCreateOrder = async (newOrderData) => {
+    if (!supabase) {
+        triggerToast('Mode Offline', 'Konfigurasi database Supabase belum tersedia.');
+        return { ok: false };
+    }
+
+    const normalizedPhone = normalizePhoneId(newOrderData.phone);
+    try {
+        const { data, error } = await supabase.rpc('create_laundry_order', {
+            p_name: newOrderData.customerName.trim(),
+            p_phone: normalizedPhone,
+            p_address: newOrderData.address,
+            p_lat: newOrderData.lat,
+            p_lng: newOrderData.lng,
+            p_pickup_date: newOrderData.pickupDate || getTodayDateISO(),
+            p_pickup_session: newOrderData.pickupSlot,
+            p_notes: newOrderData.notes || '',
+            p_items: newOrderData.items,
+            p_pdp_consent: Boolean(newOrderData.pdpConsent)
+        });
+
+        if (error) {
+            triggerToast(
+                'Gagal Membuat Pesanan',
+                error.message || 'Pastikan seluruh kolom wajib terisi dengan benar.'
+            );
+            return { ok: false, message: error.message };
+        }
+
+        const isExistingMember = Boolean(data?.is_existing_member);
+        const rawOrder = data?.order || (Array.isArray(data) ? data[0] : data) || {};
+        const createdOrder = normalizeOrderRecord({
+            ...rawOrder,
+            order_code:
+                rawOrder.order_code ||
+                rawOrder.orderCode ||
+                data?.order_code ||
+                rawOrder.id ||
+                generateSafeId('ORD'),
+            customer_name: rawOrder.customer_name || newOrderData.customerName.trim(),
+            customer_phone: rawOrder.customer_phone || normalizedPhone,
+            address: rawOrder.address || newOrderData.address,
+            lat: rawOrder.lat ?? newOrderData.lat,
+            lng: rawOrder.lng ?? newOrderData.lng,
+            distance_km: rawOrder.distance_km ?? newOrderData.distanceKm,
+            pickup_session: rawOrder.pickup_session || newOrderData.pickupSlot,
+            notes: rawOrder.notes ?? newOrderData.notes,
+            items:
+                Array.isArray(rawOrder.order_items) || Array.isArray(rawOrder.items)
+                    ? rawOrder.order_items || rawOrder.items
+                    : newOrderData.items
+        });
+
+        persistOrders((prev) => [
+            createdOrder,
+            ...prev.filter((o) => o.id !== createdOrder.id)
+        ]);
+        registerMyOrderId(createdOrder.id);
+
+        // Jika is_existing_member === true (atau tamu belum login), JANGAN menimpa profil member dan JANGAN membuat sesi login otomatis
+        if (isExistingMember && !customerAccount) {
+            triggerToast(
+                'Pesanan Keranjang Terkirim!',
+                `Kode Order ${createdOrder.id} masuk ke rute kurir. Nomor ini terdaftar sebagai member—login jika ingin melihat riwayat lengkap.`
+            );
+        } else {
+            triggerToast(
+                'Pesanan Keranjang Terkirim!',
+                `Kode Order ${createdOrder.id} (${newOrderData.items.length} layanan • ${newOrderData.pickupSlot}) masuk ke rute kurir.`
+            );
+        }
+
+        return { ok: true, order: createdOrder, isExistingMember };
+    } catch (err) {
+        console.error('Error create_laundry_order:', err);
+        triggerToast('Gagal Terhubung ke Server', 'Periksa koneksi internet Anda lalu coba lagi.');
+        return { ok: false };
+    }
+};
+
+const handleTrackOrder = async (orderCodeInput, phoneVerifyInput) => {
+    if (!supabase) {
+        triggerToast('Mode Offline', 'Konfigurasi database Supabase belum tersedia.');
+        return { ok: false };
+    }
+    try {
+        const { data, error } = await supabase.rpc('track_laundry_order', {
+            p_order_code: orderCodeInput.trim().toUpperCase(),
+            p_phone_verify: phoneVerifyInput.trim()
+        });
+
+        if (error || !data) {
+            triggerToast(
+                'Pesanan Tidak Cocok',
+                'Kode Order atau 4 digit terakhir nomor WhatsApp tidak sesuai data pesanan.'
+            );
+            return { ok: false };
+        }
+
+        const rawOrder = Array.isArray(data) ? data[0] : data?.order || data;
+        const trackedOrder = normalizeOrderRecord(rawOrder);
+        if (!trackedOrder?.id) {
+            triggerToast(
+                'Pesanan Tidak Cocok',
+                'Kode Order atau 4 digit terakhir nomor WhatsApp tidak sesuai data pesanan.'
+            );
+            return { ok: false };
+        }
+
+        persistOrders((prev) => [
+            trackedOrder,
+            ...prev.filter((o) => o.id !== trackedOrder.id)
+        ]);
+        registerMyOrderId(trackedOrder.id);
+        await loadThreadMessages(trackedOrder.id);
 
         triggerToast(
-            copied ? `${label} Berhasil Disalin!` : `${label} Siap Dibagikan`,
-            urlText
+            'Pesanan Terverifikasi!',
+            `Status cucian ${trackedOrder.id} berhasil dimuat di layar ini.`
         );
-    };
+        return { ok: true, order: trackedOrder };
+    } catch (err) {
+        console.error('Error track_laundry_order:', err);
+        triggerToast('Gagal Melacak Pesanan', 'Periksa koneksi internet Anda lalu coba lagi.');
+        return { ok: false };
+    }
+};
 
-    const handleSaveCustomQrisImage = async (dataUrl) => {
-        setCustomQrisImage(dataUrl);
-
-        if (supabase) {
-            try {
-                await supabase.from('chesa_settings').upsert({
-                    id: 'qris',
-                    data: {
-                        imageDataUrl: dataUrl || '',
-                        updatedAt: Date.now()
-                    },
-                    updated_at: new Date().toISOString()
-                });
-            } catch (err) {
-                console.error('Gagal sinkronisasi gambar QRIS ke cloud:', err);
-            }
+const handleCustomerSubmitPayment = async (
+    order,
+    { paymentMethod, proofNote, proofImage, estimatedFinish }
+) => {
+    if (!supabase) return false;
+    try {
+        const { data, error } = await supabase.rpc('customer_submit_payment', {
+            p_order_code: order.id,
+            p_payment_method: paymentMethod,
+            p_proof_note: proofNote,
+            p_proof_image: proofImage || '',
+            p_estimated_finish: estimatedFinish
+        });
+        if (error) {
+            triggerToast('Gagal Mengirim Pembayaran', error.message || 'Coba beberapa saat lagi.');
+            return false;
         }
 
+        const rawOrder = Array.isArray(data) ? data[0] : data?.order || data;
+        const updatedOrder = rawOrder?.id || rawOrder?.order_code
+            ? normalizeOrderRecord({ ...order, ...rawOrder, items: rawOrder.order_items || rawOrder.items || order.items })
+            : {
+                ...order,
+                isPaid: false,
+                paymentMethod,
+                paymentProofNote: proofNote,
+                paymentProofImage: proofImage || '',
+                status: paymentMethod === 'COD' ? 'DIPROSES' : 'MENUNGGU_VERIFIKASI_BAYAR',
+                productionStepIndex: paymentMethod === 'COD' ? 0 : order.productionStepIndex,
+                estimatedFinish
+            };
+
+        persistOrders((prev) =>
+            prev.map((ord) => (ord.id === order.id ? updatedOrder : ord))
+        );
+        return true;
+    } catch (err) {
+        console.error('Error customer_submit_payment:', err);
+        triggerToast('Gagal Mengirim Pembayaran', 'Periksa koneksi internet Anda.');
+        return false;
+    }
+};
+
+const handleCustomerConfirmReceived = async (order) => {
+    if (!supabase) return false;
+    try {
+        const { error } = await supabase.rpc('customer_confirm_received', {
+            p_order_code: order.id
+        });
+        if (error) {
+            triggerToast('Gagal Konfirmasi', error.message || 'Coba beberapa saat lagi.');
+            return false;
+        }
+        persistOrders((prev) =>
+            prev.map((ord) => (ord.id === order.id ? { ...ord, status: 'SELESAI' } : ord))
+        );
         triggerToast(
-            dataUrl ? 'Poster QRIS Resmi Tersimpan!' : 'Poster QRIS Direset',
-            dataUrl
-                ? 'Gambar QRIS asli outlet Anda akan langsung tampil di layar pembayaran pelanggan.'
-                : 'Kembali menggunakan generator QRIS standar.'
+            'Pesanan Selesai!',
+            `Terima kasih telah menggunakan Chesa Laundry (${order.id}).`
         );
-    };
+        return true;
+    } catch (err) {
+        console.error('Error customer_confirm_received:', err);
+        return false;
+    }
+};
 
-    const handleAdminLogout = async () => {
-        if (supabase) {
-            try {
-                await supabase.auth.signOut();
-            } catch (err) {
-                console.error('Gagal signOut admin:', err);
-            }
-        }
-        setIsAdminAuthenticated(false);
-        setOrders([]);
-        setCustomersList([]);
-        setChatsByOrder({});
-        setManualIncomes([]);
-        setExpensesList([]);
-        triggerToast('Keluar dari Admin', 'Sesi operator telah dikunci dengan aman.');
-    };
-
-    const handleResetOperationalCompleted = () => {
-        persistOrders([]);
-        setChatsByOrder({});
-        setManualIncomes([]);
-        setExpensesList([]);
-        setMyOrderIds([]);
-    };
-
-    const handleCreateOrder = async (newOrderData) => {
-        if (!supabase) {
-            triggerToast('Mode Offline', 'Konfigurasi database Supabase belum tersedia.');
-            return { ok: false };
-        }
-
-        const normalizedPhone = normalizePhoneId(newOrderData.phone);
-        try {
-            const { data, error } = await supabase.rpc('create_laundry_order', {
-                p_name: newOrderData.customerName.trim(),
-                p_phone: normalizedPhone,
-                p_address: newOrderData.address,
-                p_lat: newOrderData.lat,
-                p_lng: newOrderData.lng,
-                p_pickup_date: newOrderData.pickupDate || getTodayDateISO(),
-                p_pickup_session: newOrderData.pickupSlot,
-                p_notes: newOrderData.notes || '',
-                p_items: newOrderData.items,
-                p_pdp_consent: Boolean(newOrderData.pdpConsent)
-            });
-
-            if (error) {
-                triggerToast(
-                    'Gagal Membuat Pesanan',
-                    error.message || 'Pastikan seluruh kolom wajib terisi dengan benar.'
-                );
-                return { ok: false, message: error.message };
-            }
-
-            const isExistingMember = Boolean(data?.is_existing_member);
-            const rawOrder = data?.order || (Array.isArray(data) ? data[0] : data) || {};
-            const createdOrder = normalizeOrderRecord({
-                ...rawOrder,
-                order_code:
-                    rawOrder.order_code ||
-                    rawOrder.orderCode ||
-                    data?.order_code ||
-                    rawOrder.id ||
-                    generateSafeId('ORD'),
-                customer_name: rawOrder.customer_name || newOrderData.customerName.trim(),
-                customer_phone: rawOrder.customer_phone || normalizedPhone,
-                address: rawOrder.address || newOrderData.address,
-                lat: rawOrder.lat ?? newOrderData.lat,
-                lng: rawOrder.lng ?? newOrderData.lng,
-                distance_km: rawOrder.distance_km ?? newOrderData.distanceKm,
-                pickup_session: rawOrder.pickup_session || newOrderData.pickupSlot,
-                notes: rawOrder.notes ?? newOrderData.notes,
-                items:
-                    Array.isArray(rawOrder.order_items) || Array.isArray(rawOrder.items)
-                        ? rawOrder.order_items || rawOrder.items
-                        : newOrderData.items
-            });
-
-            persistOrders((prev) => [
-                createdOrder,
-                ...prev.filter((o) => o.id !== createdOrder.id)
-            ]);
-            registerMyOrderId(createdOrder.id);
-
-            // Jika is_existing_member === true (atau tamu belum login), JANGAN menimpa profil member dan JANGAN membuat sesi login otomatis
-            if (isExistingMember && !customerAccount) {
-                triggerToast(
-                    'Pesanan Keranjang Terkirim!',
-                    `Kode Order ${createdOrder.id} masuk ke rute kurir. Nomor ini terdaftar sebagai member—login jika ingin melihat riwayat lengkap.`
-                );
-            } else {
-                triggerToast(
-                    'Pesanan Keranjang Terkirim!',
-                    `Kode Order ${createdOrder.id} (${newOrderData.items.length} layanan • ${newOrderData.pickupSlot}) masuk ke rute kurir.`
-                );
-            }
-
-            return { ok: true, order: createdOrder, isExistingMember };
-        } catch (err) {
-            console.error('Error create_laundry_order:', err);
-            triggerToast('Gagal Terhubung ke Server', 'Periksa koneksi internet Anda lalu coba lagi.');
-            return { ok: false };
-        }
-    };
-
-    const handleTrackOrder = async (orderCodeInput, phoneVerifyInput) => {
-        if (!supabase) {
-            triggerToast('Mode Offline', 'Konfigurasi database Supabase belum tersedia.');
-            return { ok: false };
-        }
-        try {
-            const { data, error } = await supabase.rpc('track_laundry_order', {
-                p_order_code: orderCodeInput.trim().toUpperCase(),
-                p_phone_verify: phoneVerifyInput.trim()
-            });
-
-            if (error || !data) {
-                triggerToast(
-                    'Pesanan Tidak Cocok',
-                    'Kode Order atau 4 digit terakhir nomor WhatsApp tidak sesuai data pesanan.'
-                );
-                return { ok: false };
-            }
-
-            const rawOrder = Array.isArray(data) ? data[0] : data?.order || data;
-            const trackedOrder = normalizeOrderRecord(rawOrder);
-            if (!trackedOrder?.id) {
-                triggerToast(
-                    'Pesanan Tidak Cocok',
-                    'Kode Order atau 4 digit terakhir nomor WhatsApp tidak sesuai data pesanan.'
-                );
-                return { ok: false };
-            }
-
-            persistOrders((prev) => [
-                trackedOrder,
-                ...prev.filter((o) => o.id !== trackedOrder.id)
-            ]);
-            registerMyOrderId(trackedOrder.id);
-            await loadThreadMessages(trackedOrder.id);
-
-            triggerToast(
-                'Pesanan Terverifikasi!',
-                `Status cucian ${trackedOrder.id} berhasil dimuat di layar ini.`
-            );
-            return { ok: true, order: trackedOrder };
-        } catch (err) {
-            console.error('Error track_laundry_order:', err);
-            triggerToast('Gagal Melacak Pesanan', 'Periksa koneksi internet Anda lalu coba lagi.');
-            return { ok: false };
-        }
-    };
-
-    const handleCustomerSubmitPayment = async (
-        order,
-        { paymentMethod, proofNote, proofImage, estimatedFinish }
-    ) => {
-        if (!supabase) return false;
-        try {
-            const { data, error } = await supabase.rpc('customer_submit_payment', {
-                p_order_code: order.id,
-                p_payment_method: paymentMethod,
-                p_proof_note: proofNote,
-                p_proof_image: proofImage || '',
-                p_estimated_finish: estimatedFinish
-            });
-            if (error) {
-                triggerToast('Gagal Mengirim Pembayaran', error.message || 'Coba beberapa saat lagi.');
-                return false;
-            }
-
-            const rawOrder = Array.isArray(data) ? data[0] : data?.order || data;
-            const updatedOrder = rawOrder?.id || rawOrder?.order_code
-                ? normalizeOrderRecord({ ...order, ...rawOrder, items: rawOrder.order_items || rawOrder.items || order.items })
-                : {
-                      ...order,
-                      isPaid: false,
-                      paymentMethod,
-                      paymentProofNote: proofNote,
-                      paymentProofImage: proofImage || '',
-                      status: paymentMethod === 'COD' ? 'DIPROSES' : 'MENUNGGU_VERIFIKASI_BAYAR',
-                      productionStepIndex: paymentMethod === 'COD' ? 0 : order.productionStepIndex,
-                      estimatedFinish
-                  };
-
-            persistOrders((prev) =>
-                prev.map((ord) => (ord.id === order.id ? updatedOrder : ord))
-            );
-            return true;
-        } catch (err) {
-            console.error('Error customer_submit_payment:', err);
-            triggerToast('Gagal Mengirim Pembayaran', 'Periksa koneksi internet Anda.');
+const handleAdminIssueBill = async (order, updatedItems, grandTotal, weighingPhotoUrl) => {
+    if (!supabase) return false;
+    try {
+        const { error } = await supabase.rpc('admin_issue_bill', {
+            p_order_code: order.id,
+            p_items: updatedItems.map((itm) => ({
+                item_id: itm.itemId,
+                service_id: itm.serviceId,
+                weight_or_qty: itm.weightOrQty,
+                subtotal: itm.subtotal
+            })),
+            p_total_price: grandTotal,
+            p_weighing_photo_url: weighingPhotoUrl || ''
+        });
+        if (error) {
+            triggerToast('Gagal Menerbitkan Tagihan', error.message || 'Periksa sesi admin Anda.');
             return false;
         }
-    };
-
-    const handleCustomerConfirmReceived = async (order) => {
-        if (!supabase) return false;
-        try {
-            const { error } = await supabase.rpc('customer_confirm_received', {
-                p_order_code: order.id
-            });
-            if (error) {
-                triggerToast('Gagal Konfirmasi', error.message || 'Coba beberapa saat lagi.');
-                return false;
-            }
-            persistOrders((prev) =>
-                prev.map((ord) => (ord.id === order.id ? { ...ord, status: 'SELESAI' } : ord))
-            );
-            triggerToast(
-                'Pesanan Selesai!',
-                `Terima kasih telah menggunakan Chesa Laundry (${order.id}).`
-            );
-            return true;
-        } catch (err) {
-            console.error('Error customer_confirm_received:', err);
-            return false;
-        }
-    };
-
-    const handleAdminIssueBill = async (order, updatedItems, grandTotal, weighingPhotoUrl) => {
-        if (!supabase) return false;
-        try {
-            const { error } = await supabase.rpc('admin_issue_bill', {
-                p_order_code: order.id,
-                p_items: updatedItems.map((itm) => ({
-                    item_id: itm.itemId,
-                    service_id: itm.serviceId,
-                    weight_or_qty: itm.weightOrQty,
-                    subtotal: itm.subtotal
-                })),
-                p_total_price: grandTotal,
-                p_weighing_photo_url: weighingPhotoUrl || ''
-            });
-            if (error) {
-                triggerToast('Gagal Menerbitkan Tagihan', error.message || 'Periksa sesi admin Anda.');
-                return false;
-            }
-            persistOrders((prev) =>
-                prev.map((ord) =>
-                    ord.id === order.id
-                        ? {
-                              ...ord,
-                              items: updatedItems,
-                              totalPrice: grandTotal,
-                              weighingPhotoUrl: weighingPhotoUrl || '',
-                              status: 'MENUNGGU_BAYAR'
-                          }
-                        : ord
-                )
-            );
-            return true;
-        } catch (err) {
-            console.error('Error admin_issue_bill:', err);
-            triggerToast('Gagal Menerbitkan Tagihan', 'Periksa koneksi internet Anda.');
-            return false;
-        }
-    };
-
-    const handleAdminVerifyPayment = async (
-        order,
-        { approved, paymentMethod, estimatedFinish, rejectionNote }
-    ) => {
-        if (!supabase) return false;
-        try {
-            const { error } = await supabase.rpc('admin_verify_payment', {
-                p_order_code: order.id,
-                p_approved: Boolean(approved),
-                p_payment_method: paymentMethod || order.paymentMethod || 'QRIS',
-                p_estimated_finish: estimatedFinish || order.estimatedFinish || '',
-                p_rejection_note: rejectionNote || ''
-            });
-            if (error) {
-                triggerToast('Gagal Verifikasi Pembayaran', error.message || 'Periksa sesi admin Anda.');
-                return false;
-            }
-
-            persistOrders((prev) =>
-                prev.map((ord) => {
-                    if (ord.id !== order.id) return ord;
-                    if (!approved) {
-                        return {
-                            ...ord,
-                            isPaid: false,
-                            status: 'MENUNGGU_BAYAR',
-                            paymentProofNote:
-                                rejectionNote ||
-                                'Bukti transfer ditolak admin, mohon unggah ulang bukti valid.'
-                        };
+        persistOrders((prev) =>
+            prev.map((ord) =>
+                ord.id === order.id
+                    ? {
+                        ...ord,
+                        items: updatedItems,
+                        totalPrice: grandTotal,
+                        weighingPhotoUrl: weighingPhotoUrl || '',
+                        status: 'MENUNGGU_BAYAR'
                     }
-                    const isCodConfirm = paymentMethod === 'COD' && ord.status !== 'MENUNGGU_BAYAR' && ord.status !== 'MENUNGGU_VERIFIKASI_BAYAR';
+                    : ord
+            )
+        );
+        return true;
+    } catch (err) {
+        console.error('Error admin_issue_bill:', err);
+        triggerToast('Gagal Menerbitkan Tagihan', 'Periksa koneksi internet Anda.');
+        return false;
+    }
+};
+
+const handleAdminVerifyPayment = async (
+    order,
+    { approved, paymentMethod, estimatedFinish, rejectionNote }
+) => {
+    if (!supabase) return false;
+    try {
+        const { error } = await supabase.rpc('admin_verify_payment', {
+            p_order_code: order.id,
+            p_approved: Boolean(approved),
+            p_payment_method: paymentMethod || order.paymentMethod || 'QRIS',
+            p_estimated_finish: estimatedFinish || order.estimatedFinish || '',
+            p_rejection_note: rejectionNote || ''
+        });
+        if (error) {
+            triggerToast('Gagal Verifikasi Pembayaran', error.message || 'Periksa sesi admin Anda.');
+            return false;
+        }
+
+        persistOrders((prev) =>
+            prev.map((ord) => {
+                if (ord.id !== order.id) return ord;
+                if (!approved) {
                     return {
                         ...ord,
-                        isPaid: true,
-                        paymentMethod: paymentMethod || ord.paymentMethod || 'QRIS',
-                        paidDateISO: getTodayDateISO(),
-                        status: isCodConfirm ? ord.status : 'DIPROSES',
-                        productionStepIndex: isCodConfirm ? ord.productionStepIndex : 0,
-                        estimatedFinish: estimatedFinish || ord.estimatedFinish
+                        isPaid: false,
+                        status: 'MENUNGGU_BAYAR',
+                        paymentProofNote:
+                            rejectionNote ||
+                            'Bukti transfer ditolak admin, mohon unggah ulang bukti valid.'
                     };
-                })
-            );
-            return true;
-        } catch (err) {
-            console.error('Error admin_verify_payment:', err);
-            triggerToast('Gagal Verifikasi Pembayaran', 'Periksa koneksi internet Anda.');
+                }
+                const isCodConfirm = paymentMethod === 'COD' && ord.status !== 'MENUNGGU_BAYAR' && ord.status !== 'MENUNGGU_VERIFIKASI_BAYAR';
+                return {
+                    ...ord,
+                    isPaid: true,
+                    paymentMethod: paymentMethod || ord.paymentMethod || 'QRIS',
+                    paidDateISO: getTodayDateISO(),
+                    status: isCodConfirm ? ord.status : 'DIPROSES',
+                    productionStepIndex: isCodConfirm ? ord.productionStepIndex : 0,
+                    estimatedFinish: estimatedFinish || ord.estimatedFinish
+                };
+            })
+        );
+        return true;
+    } catch (err) {
+        console.error('Error admin_verify_payment:', err);
+        triggerToast('Gagal Verifikasi Pembayaran', 'Periksa koneksi internet Anda.');
+        return false;
+    }
+};
+
+const handleAdminUpdateOrderStatus = async (order, nextStatus, nextStepIndex) => {
+    if (!supabase) return false;
+    try {
+        const { error } = await supabase.rpc('admin_update_order_status', {
+            p_order_code: order.id,
+            p_status: nextStatus,
+            p_production_step_index: nextStepIndex ?? order.productionStepIndex
+        });
+        if (error) {
+            triggerToast('Gagal Mengubah Status', error.message || 'Periksa sesi admin Anda.');
             return false;
         }
-    };
-
-    const handleAdminUpdateOrderStatus = async (order, nextStatus, nextStepIndex) => {
-        if (!supabase) return false;
-        try {
-            const { error } = await supabase.rpc('admin_update_order_status', {
-                p_order_code: order.id,
-                p_status: nextStatus,
-                p_production_step_index: nextStepIndex ?? order.productionStepIndex
-            });
-            if (error) {
-                triggerToast('Gagal Mengubah Status', error.message || 'Periksa sesi admin Anda.');
-                return false;
-            }
-            persistOrders((prev) =>
-                prev.map((ord) =>
-                    ord.id === order.id
-                        ? {
-                              ...ord,
-                              status: nextStatus,
-                              productionStepIndex:
-                                  nextStepIndex !== undefined
-                                      ? nextStepIndex
-                                      : ord.productionStepIndex
-                          }
-                        : ord
-                )
-            );
-            return true;
-        } catch (err) {
-            console.error('Error admin_update_order_status:', err);
-            triggerToast('Gagal Mengubah Status', 'Periksa koneksi internet Anda.');
-            return false;
-        }
-    };
-
-    // ==========================================
-    // RENDER MODE 1: PORTAL KHUSUS PELANGGAN
-    // ==========================================
-    if (!isAdminRoute) {
-        const loggedPhoneNorm = normalizePhoneId(customerAccount?.phone || '');
-        const customerOwnOrders = orders.filter(
-            (ord) =>
-                myOrderIds.includes(ord.id) ||
-                (loggedPhoneNorm && normalizePhoneId(ord.phone) === loggedPhoneNorm)
+        persistOrders((prev) =>
+            prev.map((ord) =>
+                ord.id === order.id
+                    ? {
+                        ...ord,
+                        status: nextStatus,
+                        productionStepIndex:
+                            nextStepIndex !== undefined
+                                ? nextStepIndex
+                                : ord.productionStepIndex
+                    }
+                    : ord
+            )
         );
-
-        const activeWebsiteThreadId = customerAccount?.normalizedPhone
-            ? `CS-${normalizePhoneId(customerAccount.normalizedPhone)}`
-            : guestChatThreadId;
-
-        return (
-            <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
-                <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-sm">
-                    <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
-                        <div
-                            onClick={handleSecretLogoTap}
-                            className="flex items-center gap-2.5 min-w-0 cursor-pointer select-none"
-                        >
-                            <ChesaLaundryLogo className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 shadow-sm rounded-xl" />
-                            <div className="min-w-0">
-                                <h1 className="text-sm sm:text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                                    CHESA <span className="text-sky-600">LAUNDRY</span>
-                                </h1>
-                                <p className="text-[10px] sm:text-[11px] text-slate-600 flex items-center gap-1 truncate">
-                                    <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
-                                    <span className="truncate">
-                                        Jl. Durian Raya 15A • <strong>Pedalangan, Banyumanik</strong>
-                                    </span>
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                                className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border ${isCloudConnected
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                        : 'bg-amber-50 text-amber-700 border-amber-200'
-                                    }`}
-                                title="Status sinkronisasi data antar perangkat"
-                            >
-                                <Wifi className="w-3 h-3" />
-                                <span>{isCloudConnected ? 'Online Sync' : 'Menghubungkan...'}</span>
-                            </span>
-                            {hasEnteredPortal && (
-                                <button
-                                    onClick={() => setHasEnteredPortal(false)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold transition-colors"
-                                >
-                                    <Info className="w-3.5 h-3.5 text-sky-600" />
-                                    <span className="hidden sm:inline">Beranda</span>
-                                </button>
-                            )}
-                            <a
-                                href={`tel:${OUTLET_INFO.phoneRaw}`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] sm:text-xs font-bold transition-colors"
-                                title={`Telepon Outlet (${OUTLET_INFO.phoneDisplay})`}
-                            >
-                                <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                                <span className="hidden md:inline">{OUTLET_INFO.phoneDisplay}</span>
-                            </a>
-                            <button
-                                onClick={() => handleCopyUrl(getCustomerShareUrl(), 'Link Pemesanan Pelanggan')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] sm:text-xs font-bold transition-colors"
-                                title="Salin Link untuk dibagikan"
-                            >
-                                <Share2 className="w-3.5 h-3.5" />
-                                <span className="hidden sm:inline">Bagikan</span>
-                            </button>
-                            <a
-                                href={OUTLET_INFO.googleMapsUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] sm:text-xs font-bold"
-                            >
-                                <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                                <span>Lokasi</span>
-                            </a>
-                        </div>
-                    </div>
-                </header>
-
-                {toastMessage && (
-                    <div className="fixed bottom-5 right-5 z-50 max-w-md w-[calc(100%-2.5rem)] bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
-                        <div className="p-2 rounded-xl bg-sky-500/20 text-sky-400 shrink-0">
-                            <Bell className="w-5 h-5" />
-                        </div>
-                        <div className="flex-1">
-                            <h4 className="text-sm font-bold text-amber-300">{toastMessage.title}</h4>
-                            <p className="text-xs text-slate-300 mt-0.5 break-all">{toastMessage.description}</p>
-                        </div>
-                        <button onClick={() => setToastMessage(null)} className="text-slate-400 hover:text-white text-xs">
-                            ✕
-                        </button>
-                    </div>
-                )}
-
-                <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 lg:pb-8">
-                    {!hasEnteredPortal ? (
-                        <CustomerLandingView
-                            onLoginAccount={handleLoginCustomerAccount}
-                            onRegisterAccount={handleRegisterCustomerAccount}
-                            onContinueAsGuest={() => setHasEnteredPortal(true)}
-                            triggerToast={triggerToast}
-                        />
-                    ) : (
-                        <CustomerView
-                            myOrders={customerOwnOrders}
-                            customerAccount={customerAccount}
-                            chatsByOrder={chatsByOrder}
-                            customQrisImage={customQrisImage}
-                            onSendChatMessage={handleSendChatMessage}
-                            onLoadThreadMessages={loadThreadMessages}
-                            onLoginCustomerAccount={handleLoginCustomerAccount}
-                            onRegisterCustomerAccount={handleRegisterCustomerAccount}
-                            onSaveCustomerAccount={handleSaveCustomerAccount}
-                            onLogoutCustomerAccount={handleLogoutCustomerAccount}
-                            onTrackOrder={handleTrackOrder}
-                            onCreateOrder={handleCreateOrder}
-                            onSubmitPayment={handleCustomerSubmitPayment}
-                            onConfirmReceived={handleCustomerConfirmReceived}
-                            triggerToast={triggerToast}
-                        />
-                    )}
-                </main>
-
-                <FloatingWebsiteChatWidget
-                    customerAccount={customerAccount}
-                    guestThreadId={guestChatThreadId}
-                    messages={chatsByOrder[activeWebsiteThreadId] || []}
-                    onOpenThread={loadThreadMessages}
-                    onSendMessage={handleSendChatMessage}
-                />
-
-                <footer className="bg-white border-t border-slate-200 py-5 pb-24 lg:pb-6 mt-4">
-                    <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
-                        <div>
-                            <p className="font-bold text-slate-800">
-                                Chesa Laundry • {OUTLET_INFO.landmark}
-                            </p>
-                            <p className="text-[11px]">{OUTLET_INFO.address} • {OUTLET_INFO.operatingHours}</p>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-center gap-2">
-                            <a
-                                href={`tel:${OUTLET_INFO.phoneRaw}`}
-                                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold"
-                            >
-                                <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>{OUTLET_INFO.phoneDisplay}</span>
-                            </a>
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-bold">
-                                <Award className="w-3.5 h-3.5 text-amber-500" />
-                                Free Treatment • Pickup Minimal 3 Kg
-                            </span>
-                        </div>
-                    </div>
-                </footer>
-            </div>
-        );
+        return true;
+    } catch (err) {
+        console.error('Error admin_update_order_status:', err);
+        triggerToast('Gagal Mengubah Status', 'Periksa koneksi internet Anda.');
+        return false;
     }
+};
 
-    // ==========================================
-    // RENDER MODE 2: LOGIN SUPABASE DASHBOARD ADMIN (#/admin)
-    // ==========================================
-    if (!isAdminAuthenticated) {
-        if (isCheckingAdminSession) {
-            return (
-                <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl border border-slate-200 px-6 py-5 shadow-lg flex items-center gap-3 text-sm font-bold text-slate-700">
-                        <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
-                        <span>Memeriksa sesi admin...</span>
-                    </div>
-                </div>
-            );
-        }
+// ==========================================
+// RENDER MODE 1: PORTAL KHUSUS PELANGGAN
+// ==========================================
+if (!isAdminRoute) {
+    const loggedPhoneNorm = normalizePhoneId(customerAccount?.phone || '');
+    const customerOwnOrders = orders.filter(
+        (ord) =>
+            myOrderIds.includes(ord.id) ||
+            (loggedPhoneNorm && normalizePhoneId(ord.phone) === loggedPhoneNorm)
+    );
 
-        return (
-            <AdminLoginForm
-                onLoginSuccess={() => {
-                    setIsAdminAuthenticated(true);
-                }}
-                onBackToCustomer={switchToCustomerMode}
-            />
-        );
-    }
+    const activeWebsiteThreadId = customerAccount?.normalizedPhone
+        ? `CS-${normalizePhoneId(customerAccount.normalizedPhone)}`
+        : guestChatThreadId;
 
-    // ==========================================
-    // RENDER MODE 3: DASHBOARD PEMILIK & KURIR (#/admin)
-    // ==========================================
     return (
         <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
-            <header className="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-md">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <ChesaLaundryLogo className="w-10 h-10 shrink-0 shadow-sm rounded-xl" />
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <h1 className="text-base sm:text-lg font-extrabold tracking-tight">
-                                    ADMIN & KURIR — <span className="text-amber-300">CHESA LAUNDRY</span>
-                                </h1>
-                                <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full flex items-center gap-1">
-                                    <Wifi className="w-3 h-3" />
-                                    <span>{isCloudConnected ? 'Cloud Live Sync' : 'Live Sync Aktif'}</span>
+            <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-sm">
+                <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+                    <div
+                        onClick={handleSecretLogoTap}
+                        className="flex items-center gap-2.5 min-w-0 cursor-pointer select-none"
+                    >
+                        <ChesaLaundryLogo className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 shadow-sm rounded-xl" />
+                        <div className="min-w-0">
+                            <h1 className="text-sm sm:text-lg font-extrabold tracking-tight text-slate-900 truncate">
+                                CHESA <span className="text-sky-600">LAUNDRY</span>
+                            </h1>
+                            <p className="text-[10px] sm:text-[11px] text-slate-600 flex items-center gap-1 truncate">
+                                <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
+                                <span className="truncate">
+                                    Jl. Durian Raya 15A • <strong>Pedalangan, Banyumanik</strong>
                                 </span>
-                            </div>
-                            <p className="text-[11px] text-slate-400">
-                                Depot Pusat: {OUTLET_INFO.address} • Telp/WA: {OUTLET_INFO.phoneDisplay}
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            onClick={switchToCustomerMode}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs font-extrabold transition-colors"
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                            className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border ${isCloudConnected
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                                }`}
+                            title="Status sinkronisasi data antar perangkat"
                         >
-                            <User className="w-3.5 h-3.5 text-sky-600" />
-                            <span>Lihat Tampilan Pelanggan</span>
-                        </button>
-
-                        <button
-                            onClick={() => handleCopyUrl(getCustomerShareUrl(), 'URL Khusus Pelanggan')}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold transition-colors"
+                            <Wifi className="w-3 h-3" />
+                            <span>{isCloudConnected ? 'Online Sync' : 'Menghubungkan...'}</span>
+                        </span>
+                        {hasEnteredPortal && (
+                            <button
+                                onClick={() => setHasEnteredPortal(false)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold transition-colors"
+                            >
+                                <Info className="w-3.5 h-3.5 text-sky-600" />
+                                <span className="hidden sm:inline">Beranda</span>
+                            </button>
+                        )}
+                        <a
+                            href={`tel:${OUTLET_INFO.phoneRaw}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] sm:text-xs font-bold transition-colors"
+                            title={`Telepon Outlet (${OUTLET_INFO.phoneDisplay})`}
                         >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Salin Link Pelanggan</span>
-                        </button>
-
+                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                            <span className="hidden md:inline">{OUTLET_INFO.phoneDisplay}</span>
+                        </a>
                         <button
-                            onClick={() => handleCopyUrl(getAdminShareUrl(), 'URL Khusus Pemilik (#/admin)')}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors"
+                            onClick={() => handleCopyUrl(getCustomerShareUrl(), 'Link Pemesanan Pelanggan')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] sm:text-xs font-bold transition-colors"
+                            title="Salin Link untuk dibagikan"
                         >
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>Salin Link Pemilik</span>
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Bagikan</span>
                         </button>
-
-                        <button
-                            onClick={handleAdminLogout}
-                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/50 text-xs font-bold"
-                            title="Keluar Sesi Admin"
+                        <a
+                            href={OUTLET_INFO.googleMapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] sm:text-xs font-bold"
                         >
-                            <LogOut className="w-3.5 h-3.5" />
-                        </button>
+                            <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                            <span>Lokasi</span>
+                        </a>
                     </div>
                 </div>
             </header>
 
             {toastMessage && (
                 <div className="fixed bottom-5 right-5 z-50 max-w-md w-[calc(100%-2.5rem)] bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
-                    <div className="p-2 rounded-xl bg-amber-400/20 text-amber-300 shrink-0">
+                    <div className="p-2 rounded-xl bg-sky-500/20 text-sky-400 shrink-0">
                         <Bell className="w-5 h-5" />
                     </div>
                     <div className="flex-1">
@@ -3705,29 +3639,194 @@ export default function App() {
                 </div>
             )}
 
-            <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-                <AdminDashboardView
-                    orders={orders}
-                    customersList={customersList}
-                    chatsByOrder={chatsByOrder}
-                    manualIncomes={manualIncomes}
-                    expensesList={expensesList}
-                    customQrisImage={customQrisImage}
-                    onSaveCustomQrisImage={handleSaveCustomQrisImage}
-                    onResetOperationalData={handleResetOperationalCompleted}
-                    onSendChatMessage={handleSendChatMessage}
-                    onAddManualIncome={handleAddManualIncome}
-                    onDeleteManualIncome={handleDeleteManualIncome}
-                    onAddExpense={handleAddExpense}
-                    onDeleteExpense={handleDeleteExpense}
-                    onIssueBill={handleAdminIssueBill}
-                    onVerifyPayment={handleAdminVerifyPayment}
-                    onUpdateOrderStatus={handleAdminUpdateOrderStatus}
-                    triggerToast={triggerToast}
-                />
+            <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 lg:pb-8">
+                {!hasEnteredPortal ? (
+                    <CustomerLandingView
+                        onLoginAccount={handleLoginCustomerAccount}
+                        onRegisterAccount={handleRegisterCustomerAccount}
+                        onContinueAsGuest={() => setHasEnteredPortal(true)}
+                        triggerToast={triggerToast}
+                    />
+                ) : (
+                    <CustomerView
+                        myOrders={customerOwnOrders}
+                        customerAccount={customerAccount}
+                        chatsByOrder={chatsByOrder}
+                        customQrisImage={customQrisImage}
+                        onSendChatMessage={handleSendChatMessage}
+                        onLoadThreadMessages={loadThreadMessages}
+                        onLoginCustomerAccount={handleLoginCustomerAccount}
+                        onRegisterCustomerAccount={handleRegisterCustomerAccount}
+                        onSaveCustomerAccount={handleSaveCustomerAccount}
+                        onLogoutCustomerAccount={handleLogoutCustomerAccount}
+                        onTrackOrder={handleTrackOrder}
+                        onCreateOrder={handleCreateOrder}
+                        onSubmitPayment={handleCustomerSubmitPayment}
+                        onConfirmReceived={handleCustomerConfirmReceived}
+                        triggerToast={triggerToast}
+                    />
+                )}
             </main>
+
+            <FloatingWebsiteChatWidget
+                customerAccount={customerAccount}
+                guestThreadId={guestChatThreadId}
+                messages={chatsByOrder[activeWebsiteThreadId] || []}
+                onOpenThread={loadThreadMessages}
+                onSendMessage={handleSendChatMessage}
+            />
+
+            <footer className="bg-white border-t border-slate-200 py-5 pb-24 lg:pb-6 mt-4">
+                <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
+                    <div>
+                        <p className="font-bold text-slate-800">
+                            Chesa Laundry • {OUTLET_INFO.landmark}
+                        </p>
+                        <p className="text-[11px]">{OUTLET_INFO.address} • {OUTLET_INFO.operatingHours}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                        <a
+                            href={`tel:${OUTLET_INFO.phoneRaw}`}
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold"
+                        >
+                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{OUTLET_INFO.phoneDisplay}</span>
+                        </a>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-bold">
+                            <Award className="w-3.5 h-3.5 text-amber-500" />
+                            Free Treatment • Pickup Minimal 3 Kg
+                        </span>
+                    </div>
+                </div>
+            </footer>
         </div>
     );
+}
+
+// ==========================================
+// RENDER MODE 2: LOGIN SUPABASE DASHBOARD ADMIN (#/admin)
+// ==========================================
+if (!isAdminAuthenticated) {
+    if (isCheckingAdminSession) {
+        return (
+            <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+                <div className="bg-white rounded-2xl border border-slate-200 px-6 py-5 shadow-lg flex items-center gap-3 text-sm font-bold text-slate-700">
+                    <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
+                    <span>Memeriksa sesi admin...</span>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <AdminLoginForm
+            onLoginSuccess={() => {
+                setIsAdminAuthenticated(true);
+            }}
+            onBackToCustomer={switchToCustomerMode}
+        />
+    );
+}
+
+// ==========================================
+// RENDER MODE 3: DASHBOARD PEMILIK & KURIR (#/admin)
+// ==========================================
+return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col">
+        <header className="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-md">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                    <ChesaLaundryLogo className="w-10 h-10 shrink-0 shadow-sm rounded-xl" />
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <h1 className="text-base sm:text-lg font-extrabold tracking-tight">
+                                ADMIN & KURIR — <span className="text-amber-300">CHESA LAUNDRY</span>
+                            </h1>
+                            <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full flex items-center gap-1">
+                                <Wifi className="w-3 h-3" />
+                                <span>{isCloudConnected ? 'Cloud Live Sync' : 'Live Sync Aktif'}</span>
+                            </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                            Depot Pusat: {OUTLET_INFO.address} • Telp/WA: {OUTLET_INFO.phoneDisplay}
+                        </p>
+                    </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        onClick={switchToCustomerMode}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs font-extrabold transition-colors"
+                    >
+                        <User className="w-3.5 h-3.5 text-sky-600" />
+                        <span>Lihat Tampilan Pelanggan</span>
+                    </button>
+
+                    <button
+                        onClick={() => handleCopyUrl(getCustomerShareUrl(), 'URL Khusus Pelanggan')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold transition-colors"
+                    >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Link Pelanggan</span>
+                    </button>
+
+                    <button
+                        onClick={() => handleCopyUrl(getAdminShareUrl(), 'URL Khusus Pemilik (#/admin)')}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors"
+                    >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Salin Link Pemilik</span>
+                    </button>
+
+                    <button
+                        onClick={handleAdminLogout}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800/50 text-xs font-bold"
+                        title="Keluar Sesi Admin"
+                    >
+                        <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        {toastMessage && (
+            <div className="fixed bottom-5 right-5 z-50 max-w-md w-[calc(100%-2.5rem)] bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
+                <div className="p-2 rounded-xl bg-amber-400/20 text-amber-300 shrink-0">
+                    <Bell className="w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                    <h4 className="text-sm font-bold text-amber-300">{toastMessage.title}</h4>
+                    <p className="text-xs text-slate-300 mt-0.5 break-all">{toastMessage.description}</p>
+                </div>
+                <button onClick={() => setToastMessage(null)} className="text-slate-400 hover:text-white text-xs">
+                    ✕
+                </button>
+            </div>
+        )}
+
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            <AdminDashboardView
+                orders={orders}
+                customersList={customersList}
+                chatsByOrder={chatsByOrder}
+                manualIncomes={manualIncomes}
+                expensesList={expensesList}
+                customQrisImage={customQrisImage}
+                onSaveCustomQrisImage={handleSaveCustomQrisImage}
+                onResetOperationalData={handleResetOperationalCompleted}
+                onSendChatMessage={handleSendChatMessage}
+                onAddManualIncome={handleAddManualIncome}
+                onDeleteManualIncome={handleDeleteManualIncome}
+                onAddExpense={handleAddExpense}
+                onDeleteExpense={handleDeleteExpense}
+                onIssueBill={handleAdminIssueBill}
+                onVerifyPayment={handleAdminVerifyPayment}
+                onUpdateOrderStatus={handleAdminUpdateOrderStatus}
+                triggerToast={triggerToast}
+            />
+        </main>
+    </div>
+);
 }
 
 // ==========================================
@@ -4159,8 +4258,8 @@ function CustomerView({
                     type="button"
                     onClick={() => setMobileTab('order')}
                     className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${mobileTab === 'order'
-                            ? 'bg-sky-600 text-white shadow-sm'
-                            : 'text-slate-700 hover:bg-white/60'
+                        ? 'bg-sky-600 text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-white/60'
                         }`}
                 >
                     <ShoppingCart className="w-4 h-4" />
@@ -4170,8 +4269,8 @@ function CustomerView({
                     type="button"
                     onClick={() => setMobileTab('status')}
                     className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${mobileTab === 'status'
-                            ? 'bg-sky-600 text-white shadow-sm'
-                            : 'text-slate-700 hover:bg-white/60'
+                        ? 'bg-sky-600 text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-white/60'
                         }`}
                 >
                     <QrCode className="w-4 h-4" />
@@ -4552,8 +4651,8 @@ function CustomerView({
                                             key={service.id}
                                             onClick={() => handleAddToCart(service.id)}
                                             className={`cursor-pointer p-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${countInCart > 0
-                                                    ? 'bg-sky-50/70 border-sky-400 shadow-sm'
-                                                    : 'bg-white border-slate-200 hover:border-sky-300'
+                                                ? 'bg-sky-50/70 border-sky-400 shadow-sm'
+                                                : 'bg-white border-slate-200 hover:border-sky-300'
                                                 }`}
                                         >
                                             <div className="min-w-0">
@@ -4664,8 +4763,8 @@ function CustomerView({
                                             type="button"
                                             onClick={() => setPickupSlotId(slot.id)}
                                             className={`p-3 rounded-xl border text-left transition-all ${active
-                                                    ? 'bg-sky-600 text-white border-sky-700 shadow-sm'
-                                                    : 'bg-white text-slate-800 border-slate-200 hover:border-sky-300'
+                                                ? 'bg-sky-600 text-white border-sky-700 shadow-sm'
+                                                : 'bg-white text-slate-800 border-slate-200 hover:border-sky-300'
                                                 }`}
                                         >
                                             <div className="flex items-center justify-between">
@@ -4973,10 +5072,10 @@ function CustomerView({
                                                                 <div
                                                                     key={stage.key}
                                                                     className={`py-1 px-1 rounded text-center text-[10px] font-bold border ${active
-                                                                            ? 'bg-sky-600 text-white border-sky-700'
-                                                                            : done
-                                                                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                                                                : 'bg-white text-slate-400 border-slate-200'
+                                                                        ? 'bg-sky-600 text-white border-sky-700'
+                                                                        : done
+                                                                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                                                            : 'bg-white text-slate-400 border-slate-200'
                                                                         }`}
                                                                 >
                                                                     {stage.key}
@@ -5213,8 +5312,8 @@ function CustomerView({
                                 type="button"
                                 onClick={() => setPaymentMethodChoice('QRIS')}
                                 className={`py-2 px-2 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${paymentMethodChoice === 'QRIS'
-                                        ? 'bg-rose-600 text-white shadow-sm'
-                                        : 'text-slate-700 hover:bg-white'
+                                    ? 'bg-rose-600 text-white shadow-sm'
+                                    : 'text-slate-700 hover:bg-white'
                                     }`}
                             >
                                 <QrCode className="w-3.5 h-3.5" />
@@ -5224,8 +5323,8 @@ function CustomerView({
                                 type="button"
                                 onClick={() => setPaymentMethodChoice('COD')}
                                 className={`py-2 px-2 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${paymentMethodChoice === 'COD'
-                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                        : 'text-slate-700 hover:bg-white'
+                                    ? 'bg-emerald-600 text-white shadow-sm'
+                                    : 'text-slate-700 hover:bg-white'
                                     }`}
                             >
                                 <Banknote className="w-3.5 h-3.5" />
@@ -6147,8 +6246,8 @@ function AdminDashboardView({
                     type="button"
                     onClick={() => setAdminSection('operations')}
                     className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${adminSection === 'operations'
-                            ? 'bg-slate-900 text-amber-300 shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-100'
+                        ? 'bg-slate-900 text-amber-300 shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
                         }`}
                 >
                     <Truck className="w-4 h-4" />
@@ -6159,8 +6258,8 @@ function AdminDashboardView({
                     type="button"
                     onClick={() => setAdminSection('finance')}
                     className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${adminSection === 'finance'
-                            ? 'bg-slate-900 text-amber-300 shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-100'
+                        ? 'bg-slate-900 text-amber-300 shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
                         }`}
                 >
                     <TrendingUp className="w-4 h-4" />
@@ -6171,8 +6270,8 @@ function AdminDashboardView({
                     type="button"
                     onClick={() => setAdminSection('customers')}
                     className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${adminSection === 'customers'
-                            ? 'bg-slate-900 text-amber-300 shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-100'
+                        ? 'bg-slate-900 text-amber-300 shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
                         }`}
                 >
                     <Database className="w-4 h-4" />
@@ -6183,8 +6282,8 @@ function AdminDashboardView({
                     type="button"
                     onClick={() => setAdminSection('webchat')}
                     className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${adminSection === 'webchat'
-                            ? 'bg-slate-900 text-amber-300 shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-100'
+                        ? 'bg-slate-900 text-amber-300 shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
                         }`}
                 >
                     <MessageCircle className="w-4 h-4" />
@@ -6195,8 +6294,8 @@ function AdminDashboardView({
                     type="button"
                     onClick={() => setAdminSection('settings')}
                     className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${adminSection === 'settings'
-                            ? 'bg-slate-900 text-amber-300 shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-100'
+                        ? 'bg-slate-900 text-amber-300 shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
                         }`}
                 >
                     <QrCode className="w-4 h-4" />
@@ -7075,8 +7174,8 @@ function AdminDashboardView({
                                                     <span className="font-extrabold text-slate-900">{rec.customerName}</span>
                                                     <span
                                                         className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${rec.paymentMethod === 'QRIS'
-                                                                ? 'bg-sky-100 text-sky-800'
-                                                                : 'bg-amber-100 text-amber-900'
+                                                            ? 'bg-sky-100 text-sky-800'
+                                                            : 'bg-amber-100 text-amber-900'
                                                             }`}
                                                     >
                                                         {rec.paymentMethod}
@@ -7340,8 +7439,8 @@ function AdminDashboardView({
                                                         </span>
                                                         <div
                                                             className={`max-w-[80%] px-3.5 py-2 rounded-2xl text-xs whitespace-pre-line break-words leading-relaxed shadow-sm ${isMine
-                                                                    ? 'bg-slate-900 text-amber-300 rounded-br-sm'
-                                                                    : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                                                                ? 'bg-slate-900 text-amber-300 rounded-br-sm'
+                                                                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                                                                 }`}
                                                         >
                                                             {renderFormattedChatMessage(msg.text)}
@@ -7486,13 +7585,12 @@ function AdminDashboardView({
                 }
                 description={
                     confirmDeleteTarget
-                        ? `Anda yakin ingin menghapus catatan ${
-                              confirmDeleteTarget.type === 'income'
-                                  ? 'pemasukan manual'
-                                  : 'pengeluaran'
-                          } "${confirmDeleteTarget.label}" sebesar ${formatRupiah(
-                              confirmDeleteTarget.amount
-                          )}?`
+                        ? `Anda yakin ingin menghapus catatan ${confirmDeleteTarget.type === 'income'
+                            ? 'pemasukan manual'
+                            : 'pengeluaran'
+                        } "${confirmDeleteTarget.label}" sebesar ${formatRupiah(
+                            confirmDeleteTarget.amount
+                        )}?`
                         : ''
                 }
                 confirmLabel="Ya, Hapus"
