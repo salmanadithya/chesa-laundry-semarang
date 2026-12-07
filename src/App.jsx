@@ -70,6 +70,27 @@ import {
     formatDisplayPhone,
     buildWhatsAppUrl
 } from './lib/phone';
+import { OUTLET_CONFIG } from './lib/outletConfig';
+import {
+    ORDER_STATUS_META,
+    getStatusMeta,
+    sanitizeServiceQty,
+    applyWeightRounding,
+    calculateOrderEstimate,
+    validatePickupSchedule
+} from './lib/pricing';
+import { searchAddressSemarang } from './lib/geoService';
+import {
+    calculateHaversineKm,
+    validateServiceRadius,
+    groupAndOptimizeCourierRoutes,
+    fetchMemoizedOsrmPolyline
+} from './lib/routeOptimizer';
+import { buildDynamicQrisPayload, generateQrisDataUrl } from './lib/qris';
+import { uploadPrivateMedia, getSignedMediaUrl } from './lib/storage';
+import { getDynamicReportYears, exportFinanceWorkbookXlsx } from './lib/exportExcel';
+import { useToast } from './hooks/useToast';
+import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import AdminLoginForm from './features/admin/AdminLoginForm';
@@ -82,58 +103,22 @@ const MY_ORDERS_KEY = 'chesa_laundry_my_order_ids_v2';
 const CUSTOMER_ACCOUNT_KEY = 'chesa_laundry_customer_account_v2';
 
 const OUTLET_INFO = {
-    name: 'Chesa Laundry',
+    name: OUTLET_CONFIG.name,
     landmark: 'Outlet Pusat Pedalangan, Banyumanik',
     shortAddress: 'Jl. Durian Raya No. 15A, Pedalangan, Banyumanik',
-    address:
-        'Jl. Durian Raya No. 15A, Pedalangan, Kec. Banyumanik, Kota Semarang, Jawa Tengah 50268',
+    address: OUTLET_CONFIG.address,
     plusCode: 'WCMH+MR9, Pedalangan, Banyumanik, Semarang',
-    operatingHours: 'Senin - Minggu • 07.00 - 20.00 WIB',
-    phoneDisplay: '0812-1960-8267',
+    operatingHours: `Senin - Minggu • ${OUTLET_CONFIG.operationalHours.label}`,
+    phoneDisplay: OUTLET_CONFIG.whatsappDisplay,
     phoneRaw: '081219608267',
-    whatsappNumber: '6281219608267',
-    lat: -7.068338,
-    lng: 110.429588,
+    whatsappNumber: OUTLET_CONFIG.whatsappNumber,
+    lat: OUTLET_CONFIG.coordinates.lat,
+    lng: OUTLET_CONFIG.coordinates.lng,
     googleMapsUrl: 'https://maps.app.goo.gl/yVFWmAhY4v74tYrDA'
 };
 
-const CHESA_QRIS_BASE_WITHOUT_CRC =
-    '00020101021126610014COM.GO-JEK.WWW01189360091432862749240210G2862749240303UMI51440014ID.CO.QRIS.WWW0215ID10232862749240303UMI5204721653033605802ID5919CHESA LAUNDRY - SMRG6008SEMARANG61055026862070703A01';
-
-function computeQrisCrc16(str) {
-    let crc = 0xffff;
-    for (let i = 0; i < str.length; i++) {
-        crc ^= str.charCodeAt(i) << 8;
-        for (let j = 0; j < 8; j++) {
-            if ((crc & 0x8000) !== 0) {
-                crc = ((crc << 1) ^ 0x1021) & 0xffff;
-            } else {
-                crc = (crc << 1) & 0xffff;
-            }
-        }
-    }
-    return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-
-function buildDynamicQrisPayload(amount = 0) {
-    const numericAmount = Math.round(Number(amount) || 0);
-    if (numericAmount <= 0) {
-        const raw = `${CHESA_QRIS_BASE_WITHOUT_CRC}6304`;
-        return `${raw}${computeQrisCrc16(raw)}`;
-    }
-    const baseDynamic = CHESA_QRIS_BASE_WITHOUT_CRC.replace('010211', '010212');
-    const amtStr = String(numericAmount);
-    const tag54 = `54${String(amtStr.length).padStart(2, '0')}${amtStr}`;
-    const idx58 = baseDynamic.indexOf('5802ID');
-    const withAmount =
-        idx58 !== -1
-            ? `${baseDynamic.slice(0, idx58)}${tag54}${baseDynamic.slice(idx58)}`
-            : `${baseDynamic}${tag54}`;
-    const raw = `${withAmount}6304`;
-    return `${raw}${computeQrisCrc16(raw)}`;
-}
-
-const CHESA_QRIS_PAYLOAD = buildDynamicQrisPayload(0);
+const CHESA_QRIS_STATIC_PAYLOAD =
+    '00020101021126610014COM.GO-JEK.WWW01189360091432862749240210G2862749240303UMI51440014ID.CO.QRIS.WWW0215ID10232862749240303UMI5204721653033605802ID5919CHESA LAUNDRY - SMRG6008SEMARANG61055026862070703A01630439C1';
 
 function generateSafeId(prefix) {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -145,32 +130,6 @@ function generateSafeId(prefix) {
         .toUpperCase()}`;
 }
 
-function compressImageDataUrl(file, maxWidth = 800, quality = 0.65) {
-    return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onload = () => {
-                const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.round(img.width * scale);
-                canvas.height = Math.round(img.height * scale);
-                const ctx = canvas.getContext('2d');
-                if (!ctx) {
-                    resolve(ev.target?.result || '');
-                    return;
-                }
-                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                resolve(canvas.toDataURL('image/jpeg', quality));
-            };
-            img.onerror = () => resolve('');
-            img.src = ev.target?.result || '';
-        };
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-    });
-}
-
 const EXPENSE_CATEGORIES = [
     'Deterjen & Parfum',
     'Gas LPG & Listrik',
@@ -179,70 +138,39 @@ const EXPENSE_CATEGORIES = [
     'Perawatan Mesin & Lainnya'
 ];
 
-const QUICK_PRESET_LOCATIONS = [
-    {
-        id: 'preset-durian',
-        label: 'Jl. Durian Raya (Pedalangan)',
-        defaultAddress: 'Jl. Durian Raya No. 42, Pedalangan, Banyumanik, Semarang',
-        lat: -7.0672,
-        lng: 110.4285
-    },
-    {
-        id: 'preset-banjarsari',
-        label: 'Jl. Banjarsari Raya (Tembalang)',
-        defaultAddress: 'Jl. Banjarsari Raya No. 24, Tembalang, Semarang',
-        lat: -7.0558,
-        lng: 110.4412
-    },
-    {
-        id: 'preset-tirto',
-        label: 'Jl. Tirto Agung (Pedalangan)',
-        defaultAddress: 'Jl. Tirto Agung No. 45, Pedalangan, Banyumanik, Semarang',
-        lat: -7.0552,
-        lng: 110.4315
-    },
-    {
-        id: 'preset-jatimulyo',
-        label: 'Jl. Jatimulyo (Pedalangan)',
-        defaultAddress: 'Jl. Jatimulyo No. 11, Pedalangan, Banyumanik, Semarang',
-        lat: -7.0604,
-        lng: 110.4282
-    }
-];
+const QUICK_PRESET_LOCATIONS = OUTLET_CONFIG.presetLocations.map((p) => ({
+    ...p,
+    defaultAddress: p.streetHint
+}));
 
 const SERVICE_CATALOG = {
     kiloan: [
-        { id: 'kl-lipat', name: 'Cuci Kering Lipat', price: 4000, unit: 'kg', estHours: 48 },
-        { id: 'kl-basah', name: 'Cuci Basah', price: 3000, unit: 'kg', estHours: 24 },
-        { id: 'kl-setrika', name: 'Cuci Setrika', price: 6000, unit: 'kg', estHours: 48, badge: 'Terlaris' },
-        { id: 'kl-setrika-saja', name: 'Setrika Saja', price: 4000, unit: 'kg', estHours: 24 },
-        { id: 'kl-kilat', name: 'Cuci Kilat (4 Jam)', price: 10000, unit: 'kg', estHours: 4, badge: 'Express' },
-        { id: 'kl-1hari', name: 'Cuci 1 Hari Selesai', price: 8000, unit: 'kg', estHours: 24 }
+        { id: 'kl-lipat', name: 'Cuci Kering Lipat', category: 'kiloan', price: 4000, unit: 'kg', estHours: 48 },
+        { id: 'kl-basah', name: 'Cuci Basah', category: 'kiloan', price: 3000, unit: 'kg', estHours: 24 },
+        { id: 'kl-setrika', name: 'Cuci Setrika', category: 'kiloan', price: 6000, unit: 'kg', estHours: 48, badge: 'Terlaris' },
+        { id: 'kl-setrika-saja', name: 'Setrika Saja', category: 'kiloan', price: 4000, unit: 'kg', estHours: 24 },
+        { id: 'kl-kilat', name: 'Cuci Kilat (4 Jam)', category: 'kiloan', price: 10000, unit: 'kg', estHours: 4, badge: 'Express' },
+        { id: 'kl-1hari', name: 'Cuci 1 Hari Selesai', category: 'kiloan', price: 8000, unit: 'kg', estHours: 24 }
     ],
     satuan: [
-        { id: 'st-sprei', name: 'Sprei', price: 10000, unit: 'pcs', estHours: 48, badge: 'Baru' },
-        { id: 'st-bedcover', name: 'Bed Cover', price: 15000, unit: 'pcs', estHours: 72 },
-        { id: 'st-selimut', name: 'Selimut', price: 8000, unit: 'set', estHours: 48 },
-        { id: 'st-sepatu', name: 'Sepatu', price: 20000, unit: 'pasang', estHours: 72 },
-        { id: 'st-karpet', name: 'Karpet', price: 15000, unit: 'pcs', estHours: 72 },
-        { id: 'st-boneka', name: 'Boneka', price: 10000, unit: 'pcs', estHours: 48 }
+        { id: 'st-sprei', name: 'Sprei', category: 'satuan', price: 10000, unit: 'pcs', estHours: 48, badge: 'Baru' },
+        { id: 'st-bedcover', name: 'Bed Cover', category: 'satuan', price: 15000, unit: 'pcs', estHours: 72 },
+        { id: 'st-selimut', name: 'Selimut', category: 'satuan', price: 8000, unit: 'set', estHours: 48 },
+        { id: 'st-sepatu', name: 'Sepatu', category: 'satuan', price: 20000, unit: 'pasang', estHours: 72 },
+        { id: 'st-karpet', name: 'Karpet', category: 'satuan', price: 15000, unit: 'pcs', estHours: 72 },
+        { id: 'st-boneka', name: 'Boneka', category: 'satuan', price: 10000, unit: 'pcs', estHours: 48 }
     ]
 };
 
-const PICKUP_SLOTS = [
-    {
-        id: 'pagi',
-        label: 'Sesi Pagi (07.00 - 09.00 WIB)',
-        shortLabel: 'Pagi • 07.00 - 09.00 WIB',
-        desc: 'Cocok sebelum berangkat kuliah/kerja'
-    },
-    {
-        id: 'sore',
-        label: 'Sesi Sore (17.00 - 19.00 WIB)',
-        shortLabel: 'Sore • 17.00 - 19.00 WIB',
-        desc: 'Cocok sepulang aktivitas sore/malam'
-    }
-];
+const PICKUP_SLOTS = OUTLET_CONFIG.pickupSessions.map((s) => ({
+    id: s.id,
+    label: s.label,
+    shortLabel: s.label,
+    desc:
+        s.id === 'Pagi'
+            ? 'Cocok sebelum berangkat kuliah/kerja'
+            : 'Cocok sepulang aktivitas sore/malam'
+}));
 
 const PRODUCTION_STAGES = [
     { key: 'Cuci', label: 'Pencucian' },
@@ -293,77 +221,19 @@ function formatRupiah(amount) {
     }).format(amount || 0);
 }
 
-function calcHaversineKm(lat1, lon1, lat2, lon2) {
-    const toRad = (deg) => (deg * Math.PI) / 180;
-    const R = 6371;
-    const dLat = toRad(lat2 - lat1);
-    const dLon = toRad(lon2 - lon1);
-    const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return +(R * c * 1.25).toFixed(1);
-}
-
-function optimizePickupRoute(pickupOrders) {
-    if (!pickupOrders || pickupOrders.length === 0) return [];
-    const remaining = [...pickupOrders];
-    const ordered = [];
-    let currLat = OUTLET_INFO.lat;
-    let currLng = OUTLET_INFO.lng;
-
-    while (remaining.length > 0) {
-        let bestIdx = 0;
-        let bestDist = Infinity;
-        for (let i = 0; i < remaining.length; i++) {
-            const d = calcHaversineKm(currLat, currLng, remaining[i].lat, remaining[i].lng);
-            if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-            }
-        }
-        const chosen = remaining.splice(bestIdx, 1)[0];
-        const legKm = Math.max(0.3, bestDist);
-        const legEta = Math.max(2, Math.round(legKm * 3.5));
-        ordered.push({ ...chosen, legKm, legEta });
-        currLat = chosen.lat;
-        currLng = chosen.lng;
-    }
-    return ordered;
-}
-
-async function fetchRoadRouteGeometry(waypoints) {
-    if (!waypoints || waypoints.length < 2) return null;
-    try {
-        const coordStr = waypoints.map((w) => `${w.lng},${w.lat}`).join(';');
-        const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`;
-        const res = await fetch(url);
-        const data = await res.json();
-        if (data && data.code === 'Ok' && data.routes && data.routes.length > 0) {
-            const route = data.routes[0];
-            const coordinates = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-            const distanceKm = Math.max(0.2, +(route.distance / 1000).toFixed(1));
-            const durationMin = Math.max(2, Math.round(route.duration / 60));
-            return { coordinates, distanceKm, durationMin };
-        }
-    } catch (err) {
-        return null;
-    }
-    return null;
-}
-
 function getStatusBadgeConfig(status) {
+    const meta = getStatusMeta(status);
     switch (status) {
         case 'MENUNGGU_JEMPUT':
             return {
-                label: 'Menunggu Jemput',
-                color: 'bg-amber-50 text-amber-800 border-amber-200',
+                label: meta.shortLabel,
+                color: meta.badgeClass,
                 dot: 'bg-amber-500'
             };
         case 'DIJEMPUT':
             return {
-                label: 'Kurir Menuju Lokasi',
-                color: 'bg-sky-50 text-sky-800 border-sky-200',
+                label: meta.label,
+                color: meta.badgeClass,
                 dot: 'bg-sky-500 animate-ping'
             };
         case 'SIAP_TIMBANG':
@@ -385,27 +255,30 @@ function getStatusBadgeConfig(status) {
                 dot: 'bg-amber-500 animate-pulse'
             };
         case 'DIPROSES':
+        case 'PROSES_CUCI':
             return {
-                label: 'Sedang Dicuci',
-                color: 'bg-sky-50 text-sky-800 border-sky-200',
+                label: ORDER_STATUS_META.PROSES_CUCI.shortLabel,
+                color: ORDER_STATUS_META.PROSES_CUCI.badgeClass,
                 dot: 'bg-sky-600'
             };
         case 'SELESAI_DIANTAR':
+        case 'SIAP_DIANTAR':
+        case 'DALAM_PERJALANAN':
             return {
-                label: 'Selesai & Diantar',
+                label: status === 'SIAP_DIANTAR' ? meta.shortLabel : 'Selesai & Diantar',
                 color: 'bg-emerald-50 text-emerald-800 border-emerald-200',
                 dot: 'bg-emerald-500'
             };
         case 'SELESAI':
             return {
-                label: 'Selesai',
-                color: 'bg-slate-100 text-slate-700 border-slate-200',
+                label: meta.shortLabel,
+                color: meta.badgeClass,
                 dot: 'bg-slate-500'
             };
         default:
             return {
-                label: status,
-                color: 'bg-slate-100 text-slate-700 border-slate-200',
+                label: meta.label,
+                color: meta.badgeClass,
                 dot: 'bg-slate-400'
             };
     }
@@ -458,647 +331,25 @@ function ChesaLaundryLogo({ className = 'w-10 h-10' }) {
 }
 
 // ==========================================
-// LOADER LEAFLET & FALLBACK PETA LOKAL
+// KOMPONEN PETA RUTE ADMIN (REACT-LEAFLET)
 // ==========================================
-function useLeafletLoader() {
-    const [status, setStatus] = useState(() => (window.L ? 'ready' : 'loading'));
-
-    useEffect(() => {
-        if (window.L) {
-            setStatus('ready');
-            return;
-        }
-
-        let isMounted = true;
-
-        if (!document.getElementById('leaflet-css-cdn')) {
-            const link = document.createElement('link');
-            link.id = 'leaflet-css-cdn';
-            link.rel = 'stylesheet';
-            link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-            document.head.appendChild(link);
-        }
-
-        const existingScript = document.getElementById('leaflet-js-cdn');
-        if (existingScript) {
-            const checkTimer = setInterval(() => {
-                if (window.L && isMounted) {
-                    clearInterval(checkTimer);
-                    setStatus('ready');
-                }
-            }, 200);
-            return () => {
-                isMounted = false;
-                clearInterval(checkTimer);
-            };
-        }
-
-        const script = document.createElement('script');
-        script.id = 'leaflet-js-cdn';
-        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-        script.async = true;
-        script.onload = () => {
-            if (isMounted) setStatus('ready');
-        };
-        script.onerror = () => {
-            if (isMounted) setStatus('fallback');
-        };
-        document.body.appendChild(script);
-
-        const fallbackTimer = setTimeout(() => {
-            if (!window.L && isMounted) setStatus('fallback');
-        }, 6000);
-
-        return () => {
-            isMounted = false;
-            clearTimeout(fallbackTimer);
-        };
-    }, []);
-
-    return status;
-}
-
-function FallbackLocalMap({ selectedLat, selectedLng, onSelectCoords }) {
-    const mapBounds = {
-        minLat: -7.0715,
-        maxLat: -7.0485,
-        minLng: 110.4180,
-        maxLng: 110.4460
-    };
-
-    const toPercent = (lat, lng) => {
-        const x = ((lng - mapBounds.minLng) / (mapBounds.maxLng - mapBounds.minLng)) * 100;
-        const y = ((mapBounds.maxLat - lat) / (mapBounds.maxLat - mapBounds.minLat)) * 100;
-        return {
-            x: Math.min(94, Math.max(6, x)),
-            y: Math.min(92, Math.max(8, y))
-        };
-    };
-
-    const handleBoardClick = (e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const clickX = (e.clientX - rect.left) / rect.width;
-        const clickY = (e.clientY - rect.top) / rect.height;
-        const lat = +(mapBounds.maxLat - clickY * (mapBounds.maxLat - mapBounds.minLat)).toFixed(6);
-        const lng = +(mapBounds.minLng + clickX * (mapBounds.maxLng - mapBounds.minLng)).toFixed(6);
-        onSelectCoords(lat, lng);
-    };
-
-    const outletPos = toPercent(OUTLET_INFO.lat, OUTLET_INFO.lng);
-    const custPos = toPercent(selectedLat, selectedLng);
+function AdminRouteInteractiveMap({ optimizedRoute, deliveryOrders, routePolyline }) {
+    const focusStop = optimizedRoute[0] || deliveryOrders[0] || null;
+    const activeLat = focusStop ? Number(focusStop.lat) : OUTLET_INFO.lat;
+    const activeLng = focusStop ? Number(focusStop.lng) : OUTLET_INFO.lng;
 
     return (
-        <div className="rounded-xl overflow-hidden border-2 border-sky-200 bg-slate-100">
-            <div
-                onClick={handleBoardClick}
-                className="relative w-full h-64 bg-gradient-to-br from-sky-50 via-slate-100 to-emerald-50 cursor-crosshair select-none overflow-hidden"
-            >
-                <svg className="absolute inset-0 w-full h-full pointer-events-none">
-                    <line
-                        x1={`${outletPos.x}%`}
-                        y1={`${outletPos.y}%`}
-                        x2={`${custPos.x}%`}
-                        y2={`${custPos.y}%`}
-                        stroke="#0284c7"
-                        strokeWidth="3"
-                        strokeDasharray="6 6"
-                    />
-                </svg>
-
-                <div
-                    style={{ left: `${outletPos.x}%`, top: `${outletPos.y}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 bg-slate-900 text-amber-300 border border-amber-300 px-2 py-1 rounded-lg text-[10px] font-extrabold shadow-md whitespace-nowrap"
-                >
-                    🧺 Chesa Laundry (Jl. Durian Raya 15A)
-                </div>
-
-                <div
-                    style={{ left: `${custPos.x}%`, top: `${custPos.y}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-full flex flex-col items-center"
-                >
-                    <span className="bg-rose-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow">
-                        📍 Titik Anda
-                    </span>
-                    <div className="w-2.5 h-2.5 bg-rose-600 rotate-45 -mt-1" />
-                </div>
-            </div>
-            <div className="bg-slate-800 text-white text-[11px] px-3 py-1.5 flex items-center justify-between">
-                <span>Klik area peta skema di atas untuk memindahkan pin</span>
-                <span className="font-mono text-amber-300">
-                    {selectedLat.toFixed(5)}, {selectedLng.toFixed(5)}
-                </span>
-            </div>
+        <div className="p-3 bg-slate-50">
+            <LeafletMapPicker
+                readOnly
+                lat={activeLat}
+                lng={activeLng}
+                routePolyline={routePolyline}
+            />
         </div>
     );
 }
 
-// ==========================================
-// KOMPONEN PETA INTERAKTIF PELANGGAN
-// ==========================================
-function CustomerInteractiveMap({
-    selectedLat,
-    selectedLng,
-    onSelectCoords,
-    onReverseGeocodeResult,
-    onRoadMetricsChange,
-    onGpsClick,
-    gpsLoading
-}) {
-    const leafletStatus = useLeafletLoader();
-    const mapContainerRef = useRef(null);
-    const mapInstanceRef = useRef(null);
-    const tileLayerRef = useRef(null);
-    const routeLayerRef = useRef(null);
-    const isProgrammaticMoveRef = useRef(false);
-    const reverseTimeoutRef = useRef(null);
-    const [isDraggingMap, setIsDraggingMap] = useState(false);
-    const [mapStyle, setMapStyle] = useState('roadmap');
-    const [detectedPlaceName, setDetectedPlaceName] = useState('Jl. Banjarsari Raya, Tembalang');
-
-    const onSelectCoordsRef = useRef(onSelectCoords);
-    const onReverseGeocodeRef = useRef(onReverseGeocodeResult);
-    const onRoadMetricsRef = useRef(onRoadMetricsChange);
-
-    useEffect(() => {
-        onSelectCoordsRef.current = onSelectCoords;
-        onReverseGeocodeRef.current = onReverseGeocodeResult;
-        onRoadMetricsRef.current = onRoadMetricsChange;
-    }, [onSelectCoords, onReverseGeocodeResult, onRoadMetricsChange]);
-
-    const triggerReverseGeocode = (lat, lng, fromManualDrag = false) => {
-        if (reverseTimeoutRef.current) clearTimeout(reverseTimeoutRef.current);
-        reverseTimeoutRef.current = setTimeout(async () => {
-            try {
-                const res = await fetch(
-                    `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-                    { headers: { 'Accept-Language': 'id' } }
-                );
-                const data = await res.json();
-                if (data && data.display_name) {
-                    const parts = data.display_name.split(',').map((s) => s.trim());
-                    const shortTitle = parts.slice(0, 2).join(', ');
-                    const cleanAddress = parts.slice(0, 4).join(', ');
-                    setDetectedPlaceName(shortTitle || 'Titik Terpilih di Peta');
-                    onReverseGeocodeRef.current?.(cleanAddress, fromManualDrag);
-                }
-            } catch (err) {
-                setDetectedPlaceName(`Koordinat ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-            }
-        }, 450);
-    };
-
-    const drawRoadRouteToOutlet = async (destLat, destLng) => {
-        if (!mapInstanceRef.current || !routeLayerRef.current || !window.L) return;
-        const L = window.L;
-        routeLayerRef.current.clearLayers();
-
-        const roadData = await fetchRoadRouteGeometry([
-            { lat: OUTLET_INFO.lat, lng: OUTLET_INFO.lng },
-            { lat: destLat, lng: destLng }
-        ]);
-
-        if (roadData && roadData.coordinates.length > 0) {
-            L.polyline(roadData.coordinates, {
-                color: '#174ea6',
-                weight: 7,
-                opacity: 0.45,
-                lineJoin: 'round'
-            }).addTo(routeLayerRef.current);
-
-            L.polyline(roadData.coordinates, {
-                color: '#1a73e8',
-                weight: 4.5,
-                opacity: 0.95,
-                lineJoin: 'round'
-            }).addTo(routeLayerRef.current);
-
-            onRoadMetricsRef.current?.({
-                distanceKm: roadData.distanceKm,
-                durationMin: roadData.durationMin
-            });
-        } else {
-            L.polyline(
-                [
-                    [OUTLET_INFO.lat, OUTLET_INFO.lng],
-                    [destLat, destLng]
-                ],
-                { color: '#1a73e8', weight: 4, dashArray: '6, 6' }
-            ).addTo(routeLayerRef.current);
-            const fallbackKm = calcHaversineKm(OUTLET_INFO.lat, OUTLET_INFO.lng, destLat, destLng);
-            onRoadMetricsRef.current?.({
-                distanceKm: fallbackKm,
-                durationMin: Math.max(3, Math.round(fallbackKm * 3.5))
-            });
-        }
-    };
-
-    useEffect(() => {
-        if (leafletStatus !== 'ready' || !mapContainerRef.current || mapInstanceRef.current) return;
-
-        const L = window.L;
-        const map = L.map(mapContainerRef.current, {
-            center: [selectedLat, selectedLng],
-            zoom: 17,
-            zoomControl: false,
-            attributionControl: false
-        });
-
-        const googleLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-            maxZoom: 20,
-            subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
-        }).addTo(map);
-        tileLayerRef.current = googleLayer;
-
-        routeLayerRef.current = L.layerGroup().addTo(map);
-
-        const outletIcon = L.divIcon({
-            className: 'custom-outlet-pin',
-            html: `<div style="background:#0f172a;color:#fcd34d;border:2px solid #fcd34d;padding:4px 9px;border-radius:12px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.35);">
-        🧺 Chesa Laundry (Jl. Durian Raya 15A)
-      </div>`,
-            iconSize: [215, 28],
-            iconAnchor: [107, 14]
-        });
-
-        L.marker([OUTLET_INFO.lat, OUTLET_INFO.lng], { icon: outletIcon })
-            .addTo(map)
-            .bindPopup(
-                `<b>${OUTLET_INFO.name}</b><br/>${OUTLET_INFO.landmark}<br/><small>${OUTLET_INFO.address}</small>`
-            );
-
-        map.on('movestart', () => {
-            if (!isProgrammaticMoveRef.current) {
-                setIsDraggingMap(true);
-            }
-        });
-
-        map.on('moveend', () => {
-            setIsDraggingMap(false);
-            if (isProgrammaticMoveRef.current) {
-                isProgrammaticMoveRef.current = false;
-                return;
-            }
-            const center = map.getCenter();
-            const newLat = +center.lat.toFixed(6);
-            const newLng = +center.lng.toFixed(6);
-            onSelectCoordsRef.current?.(newLat, newLng);
-            triggerReverseGeocode(newLat, newLng, true);
-            drawRoadRouteToOutlet(newLat, newLng);
-        });
-
-        mapInstanceRef.current = map;
-        drawRoadRouteToOutlet(selectedLat, selectedLng);
-
-        const fixTileSize = () => {
-            if (mapInstanceRef.current) {
-                mapInstanceRef.current.invalidateSize({ animate: false });
-            }
-        };
-
-        const t1 = setTimeout(fixTileSize, 150);
-        const t2 = setTimeout(fixTileSize, 600);
-
-        let resizeObserver = null;
-        if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
-            resizeObserver = new ResizeObserver(() => fixTileSize());
-            resizeObserver.observe(mapContainerRef.current);
-        }
-
-        return () => {
-            clearTimeout(t1);
-            clearTimeout(t2);
-            if (reverseTimeoutRef.current) clearTimeout(reverseTimeoutRef.current);
-            if (resizeObserver) resizeObserver.disconnect();
-            map.remove();
-            mapInstanceRef.current = null;
-            tileLayerRef.current = null;
-            routeLayerRef.current = null;
-        };
-    }, [leafletStatus]);
-
-    useEffect(() => {
-        if (!tileLayerRef.current) return;
-        const lyrsCode = mapStyle === 'hybrid' ? 'y' : 'm';
-        tileLayerRef.current.setUrl(`https://mt1.google.com/vt/lyrs=${lyrsCode}&x={x}&y={y}&z={z}`);
-    }, [mapStyle]);
-
-    useEffect(() => {
-        if (mapInstanceRef.current) {
-            const currentCenter = mapInstanceRef.current.getCenter();
-            const distDiff = Math.hypot(currentCenter.lat - selectedLat, currentCenter.lng - selectedLng);
-            if (distDiff > 0.0001) {
-                isProgrammaticMoveRef.current = true;
-                mapInstanceRef.current.invalidateSize({ animate: false });
-                mapInstanceRef.current.flyTo([selectedLat, selectedLng], 17, { duration: 0.65 });
-                triggerReverseGeocode(selectedLat, selectedLng, false);
-                drawRoadRouteToOutlet(selectedLat, selectedLng);
-            }
-        }
-    }, [selectedLat, selectedLng]);
-
-    if (leafletStatus === 'fallback') {
-        return (
-            <FallbackLocalMap
-                selectedLat={selectedLat}
-                selectedLng={selectedLng}
-                onSelectCoords={onSelectCoords}
-            />
-        );
-    }
-
-    if (leafletStatus === 'loading') {
-        return (
-            <div className="w-full h-80 rounded-2xl bg-slate-100 border border-slate-200 flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
-                <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
-                <span>Memuat Tampilan Google Maps...</span>
-            </div>
-        );
-    }
-
-    return (
-        <div className="relative rounded-2xl overflow-hidden border-2 border-slate-300 shadow-md select-none">
-            <div
-                ref={mapContainerRef}
-                style={{ touchAction: 'none' }}
-                className="w-full h-80 sm:h-96 z-10 cursor-grab active:cursor-grabbing"
-            />
-
-            <div className="absolute top-3 left-3 z-20 flex bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden text-[11px] font-extrabold">
-                <button
-                    type="button"
-                    onClick={() => setMapStyle('roadmap')}
-                    className={`px-3 py-1.5 transition-colors ${mapStyle === 'roadmap' ? 'bg-sky-600 text-white' : 'text-slate-700 hover:bg-slate-50'
-                        }`}
-                >
-                    Peta
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setMapStyle('hybrid')}
-                    className={`px-3 py-1.5 border-l border-slate-200 transition-colors ${mapStyle === 'hybrid' ? 'bg-sky-600 text-white' : 'text-slate-700 hover:bg-slate-50'
-                        }`}
-                >
-                    Satelit
-                </button>
-            </div>
-
-            <div className="absolute bottom-3 right-3 z-20 flex flex-col gap-2">
-                {onGpsClick && (
-                    <button
-                        type="button"
-                        onClick={onGpsClick}
-                        disabled={gpsLoading}
-                        title="Pusatkan ke Lokasi GPS Saya"
-                        className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 text-sky-600 shadow-lg border border-slate-200 flex items-center justify-center transition-transform active:scale-95"
-                    >
-                        <Crosshair className={`w-5 h-5 ${gpsLoading ? 'animate-spin' : ''}`} />
-                    </button>
-                )}
-
-                <div className="flex flex-col bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
-                    <button
-                        type="button"
-                        onClick={() => mapInstanceRef.current?.zoomIn()}
-                        title="Perbesar Peta"
-                        className="w-10 h-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 font-extrabold text-lg border-b border-slate-200"
-                    >
-                        +
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => mapInstanceRef.current?.zoomOut()}
-                        title="Perkecil Peta"
-                        className="w-10 h-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 font-extrabold text-lg"
-                    >
-                        −
-                    </button>
-                </div>
-            </div>
-
-            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-                <div className="relative flex flex-col items-center -mt-10">
-                    <div
-                        className={`mb-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold shadow-lg border transition-all max-w-[240px] truncate ${isDraggingMap
-                            ? 'bg-slate-900/95 text-amber-300 border-amber-400 scale-95'
-                            : 'bg-white text-slate-900 border-slate-200'
-                            }`}
-                    >
-                        {isDraggingMap ? 'Lepas untuk mengunci titik...' : `📍 ${detectedPlaceName}`}
-                    </div>
-
-                    <div
-                        className={`transition-transform duration-150 ${isDraggingMap ? '-translate-y-3 scale-110' : 'translate-y-0'
-                            }`}
-                    >
-                        <div className="w-9 h-9 rounded-full bg-rose-600 border-[3px] border-white shadow-xl flex items-center justify-center text-white">
-                            <MapPin className="w-5 h-5 fill-white text-rose-600" />
-                        </div>
-                        <div className="w-1 h-2.5 bg-rose-700 mx-auto -mt-0.5 rounded-b-full" />
-                    </div>
-
-                    <div
-                        className={`rounded-full bg-slate-900/50 transition-all duration-150 ${isDraggingMap ? 'w-3 h-1.5 opacity-40 mt-1' : 'w-2 h-1 opacity-85 -mt-0.5'
-                            }`}
-                    />
-                </div>
-            </div>
-
-            <div className="bg-slate-900 text-white text-[11px] px-3.5 py-2 flex flex-wrap items-center justify-between gap-1.5 z-20 relative">
-                <span>Tahan & geser peta di atas hingga pin merah tepat di depan rumah/kos</span>
-                <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${selectedLat},${selectedLng}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-amber-300 hover:underline font-bold flex items-center gap-1"
-                >
-                    <span>Buka App Google Maps</span>
-                    <ExternalLink className="w-3 h-3" />
-                </a>
-            </div>
-        </div>
-    );
-}
-
-// ==========================================
-// KOMPONEN PETA RUTE ADMIN
-// ==========================================
-function AdminRouteInteractiveMap({ optimizedRoute, deliveryOrders }) {
-    const leafletStatus = useLeafletLoader();
-    const mapContainerRef = useRef(null);
-    const mapInstanceRef = useRef(null);
-    const layerGroupRef = useRef(null);
-
-    useEffect(() => {
-        if (leafletStatus !== 'ready' || !mapContainerRef.current || mapInstanceRef.current) return;
-
-        const L = window.L;
-        const map = L.map(mapContainerRef.current, {
-            center: [OUTLET_INFO.lat, OUTLET_INFO.lng],
-            zoom: 15,
-            zoomControl: true
-        });
-
-        L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-            attribution: '&copy; Google Maps',
-            maxZoom: 20,
-            subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
-        }).addTo(map);
-
-        layerGroupRef.current = L.layerGroup().addTo(map);
-        mapInstanceRef.current = map;
-
-        const fixTileSize = () => {
-            if (mapInstanceRef.current) {
-                mapInstanceRef.current.invalidateSize({ animate: false });
-            }
-        };
-        const t1 = setTimeout(fixTileSize, 150);
-        const t2 = setTimeout(fixTileSize, 600);
-
-        let resizeObserver = null;
-        if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
-            resizeObserver = new ResizeObserver(() => fixTileSize());
-            resizeObserver.observe(mapContainerRef.current);
-        }
-
-        return () => {
-            clearTimeout(t1);
-            clearTimeout(t2);
-            if (resizeObserver) resizeObserver.disconnect();
-            map.remove();
-            mapInstanceRef.current = null;
-            layerGroupRef.current = null;
-        };
-    }, [leafletStatus]);
-
-    useEffect(() => {
-        if (leafletStatus !== 'ready' || !mapInstanceRef.current || !layerGroupRef.current) return;
-
-        let isCancelled = false;
-        const L = window.L;
-        const group = layerGroupRef.current;
-        group.clearLayers();
-        mapInstanceRef.current.invalidateSize({ animate: false });
-
-        const boundsPoints = [[OUTLET_INFO.lat, OUTLET_INFO.lng]];
-
-        const depotIcon = L.divIcon({
-            className: 'admin-depot-marker',
-            html: `<div style="background:#0f172a;color:#fcd34d;border:2px solid #fcd34d;padding:5px 9px;border-radius:12px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.35);">
-        🧺 DEPOT: Chesa Laundry (Jl. Durian Raya 15A)
-      </div>`,
-            iconSize: [230, 30],
-            iconAnchor: [115, 15]
-        });
-
-        L.marker([OUTLET_INFO.lat, OUTLET_INFO.lng], { icon: depotIcon })
-            .addTo(group)
-            .bindPopup(
-                `<b>${OUTLET_INFO.name}</b><br/>${OUTLET_INFO.landmark}<br/><small>${OUTLET_INFO.address}</small>`
-            );
-
-        if (optimizedRoute.length > 0) {
-            const outboundWaypoints = [{ lat: OUTLET_INFO.lat, lng: OUTLET_INFO.lng }];
-
-            optimizedRoute.forEach((ord, idx) => {
-                outboundWaypoints.push({ lat: ord.lat, lng: ord.lng });
-                boundsPoints.push([ord.lat, ord.lng]);
-
-                const stopIcon = L.divIcon({
-                    className: 'admin-stop-marker',
-                    html: `<div style="background:#e11d48;color:white;border:2px solid white;width:28px;height:28px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;box-shadow:0 3px 10px rgba(0,0,0,0.35);">
-            ${idx + 1}
-          </div>`,
-                    iconSize: [28, 28],
-                    iconAnchor: [14, 14]
-                });
-
-                L.marker([ord.lat, ord.lng], { icon: stopIcon })
-                    .addTo(group)
-                    .bindPopup(
-                        `<b>Jemput #${idx + 1}: ${ord.customerName}</b><br/>${ord.address}<br/><b>Jarak segmen:</b> +${ord.legKm} km (±${ord.legEta} mnt)`
-                    );
-            });
-
-            const lastStop = optimizedRoute[optimizedRoute.length - 1];
-
-            (async () => {
-                const outboundRoad = await fetchRoadRouteGeometry(outboundWaypoints);
-                const returnRoad = await fetchRoadRouteGeometry([
-                    { lat: lastStop.lat, lng: lastStop.lng },
-                    { lat: OUTLET_INFO.lat, lng: OUTLET_INFO.lng }
-                ]);
-
-                if (isCancelled || !layerGroupRef.current) return;
-
-                L.polyline(
-                    outboundRoad?.coordinates || outboundWaypoints.map((w) => [w.lat, w.lng]),
-                    { color: '#0284c7', weight: 5, opacity: 0.9, lineJoin: 'round' }
-                ).addTo(group);
-
-                L.polyline(
-                    returnRoad?.coordinates || [
-                        [lastStop.lat, lastStop.lng],
-                        [OUTLET_INFO.lat, OUTLET_INFO.lng]
-                    ],
-                    { color: '#059669', weight: 4, dashArray: '8, 8', opacity: 0.85 }
-                ).addTo(group);
-            })();
-        }
-
-        deliveryOrders.forEach((ord) => {
-            boundsPoints.push([ord.lat, ord.lng]);
-            const delivIcon = L.divIcon({
-                className: 'admin-deliv-marker',
-                html: `<div style="background:#059669;color:white;border:2px solid white;padding:3px 7px;border-radius:9999px;font-size:10px;font-weight:800;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,0.3);">
-          🚚 Antar: ${ord.customerName}
-        </div>`,
-                iconSize: [120, 24],
-                iconAnchor: [60, 12]
-            });
-
-            L.marker([ord.lat, ord.lng], { icon: delivIcon })
-                .addTo(group)
-                .bindPopup(`<b>Pengantaran Selesai: ${ord.customerName}</b><br/>${ord.address}`);
-        });
-
-        if (boundsPoints.length > 1) {
-            mapInstanceRef.current.fitBounds(boundsPoints, { padding: [45, 45], maxZoom: 16 });
-        } else {
-            mapInstanceRef.current.setView([OUTLET_INFO.lat, OUTLET_INFO.lng], 15);
-        }
-
-        return () => {
-            isCancelled = true;
-        };
-    }, [leafletStatus, optimizedRoute, deliveryOrders]);
-
-    if (leafletStatus === 'fallback') {
-        return (
-            <div className="w-full h-80 lg:h-full min-h-[340px] bg-slate-100 p-4 flex flex-col justify-between">
-                <div className="text-xs text-slate-600">
-                    <p className="font-bold text-slate-800">Mode Peta Ringan Aktif</p>
-                    <p>Gunakan tombol "Navigasi Rute Penjemputan (Google Maps)" di atas untuk membuka navigasi belokan demi belokan secara langsung.</p>
-                </div>
-                <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
-                    <p className="font-bold text-slate-900">Titik Awal: {OUTLET_INFO.name}</p>
-                    <p className="text-slate-500">{OUTLET_INFO.address}</p>
-                </div>
-            </div>
-        );
-    }
-
-    if (leafletStatus === 'loading') {
-        return (
-            <div className="w-full h-80 bg-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500">
-                <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
-                <span>Memuat Peta Rute Operasional Chesa Laundry...</span>
-            </div>
-        );
-    }
-
-    return <div ref={mapContainerRef} className="w-full h-80 lg:h-full min-h-[340px] z-10" />;
-}
 
 function normalizeOrderItemRecord(itm, idx, orderId) {
     return {
@@ -1146,6 +397,14 @@ function normalizeOrderRecord(raw) {
         distanceKm: Number(raw.distance_km ?? raw.distanceKm ?? 0),
         pickupDate: raw.pickup_date || raw.pickupDate || createdDate,
         pickupSlot: raw.pickup_session || raw.pickup_slot || raw.pickupSlot || '',
+        pickupSession:
+            raw.pickup_session === 'Pagi' || raw.pickup_session === 'Sore'
+                ? raw.pickup_session
+                : String(raw.pickup_session || raw.pickup_slot || raw.pickupSlot || '').includes('Sore')
+                    ? 'Sore'
+                    : 'Pagi',
+        deliveryMode: raw.delivery_mode || raw.deliveryMode || 'PICKUP',
+        deliveryFee: Number(raw.delivery_fee ?? raw.deliveryFee ?? 0),
         notes: raw.notes || '',
         status: raw.status || 'MENUNGGU_JEMPUT',
         totalPrice: Number(raw.total_price ?? raw.totalPrice ?? 0),
@@ -1743,32 +1002,28 @@ function CustomerLandingView({
         OUTLET_INFO.whatsappNumber,
         `Halo Admin Chesa Laundry, saya lupa sandi akun member saya (No. WA: ${phoneInput || '-'
         }). Mohon bantu atur ulang sandi akun saya.`
-    );    // - Pada mode 'forgot', tampilkan:
-    //   1) Input Nomor WhatsApp terdaftar
-    //   2) Input Kode Order (ORD-...) untuk verifikasi mandiri
-    //   3) Input Sandi / PIN Baru (minimal 4 karakter)
-    //   4) Tautan alternatif "Belum pernah order / lupa kode order? Minta reset ke Admin via WhatsApp" -> href={waResetFallbackUrl}
+    );
 
     const orderSteps = [
         {
             step: '01',
             title: 'Pilih Layanan & Titik Jemput',
-            desc: 'Tentukan jenis cucian (Kiloan/Satuan), sesi jemput pagi/sore, dan geser pin merah tepat di depan rumah/kos Anda.'
+            desc: `Tentukan jenis cucian, tanggal & sesi jemput, lalu geser pin merah di dalam radius ${MAX_SERVICE_RADIUS_KM} km dari outlet.`
         },
         {
             step: '02',
             title: 'Kurir Jemput & Timbang di Outlet',
-            desc: 'Kurir menjemput cucian sesuai rute terdekat dan menimbang akurat di outlet Jl. Durian Raya No. 15A.'
+            desc: 'Kurir menjemput cucian sesuai rute terdekat per sesi dan menimbang akurat di outlet Jl. Durian Raya No. 15A.'
         },
         {
             step: '03',
             title: 'Bayar Praktis via QRIS / COD',
-            desc: 'Tagihan otomatis muncul di halaman pesanan Anda. Scan QRIS resmi atau pilih bayar tunai saat diantar.'
+            desc: 'Tagihan otomatis muncul di halaman pesanan Anda. Scan QRIS dinamis atau pilih bayar tunai saat diantar.'
         },
         {
             step: '04',
             title: 'Pantau Progres & Antar Sampai Pintu',
-            desc: 'Pantau status Cuci → Keringkan → Jemur → Gosok → Packing hingga cucian wangi diantar ke lokasi Anda.'
+            desc: 'Pantau status Cuci → Packing → Siap Diantar → Dalam Perjalanan hingga cucian wangi tiba di lokasi Anda.'
         }
     ];
 
@@ -1779,7 +1034,7 @@ function CustomerLandingView({
                     <div className="space-y-4 relative z-10">
                         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-300 text-xs font-extrabold">
                             <Award className="w-4 h-4" />
-                            <span>Gratis Antar Jemput Minimal 3 Kg • Area Banyumanik & Tembalang</span>
+                            <span>Gratis Antar Jemput Min. 3 Kg • Radius {MAX_SERVICE_RADIUS_KM} Km Banyumanik & Tembalang</span>
                         </div>
 
                         <div className="flex items-center gap-3.5">
@@ -1857,11 +1112,10 @@ function CustomerLandingView({
                                     setAuthTab('login');
                                     setAuthError('');
                                 }}
-                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
-                                    authTab === 'login'
+                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${authTab === 'login'
                                         ? 'bg-sky-600 text-white shadow-sm'
                                         : 'text-slate-600 hover:text-slate-900'
-                                }`}
+                                    }`}
                             >
                                 <LogIn className="w-3.5 h-3.5" />
                                 <span>Masuk Akun</span>
@@ -1872,11 +1126,10 @@ function CustomerLandingView({
                                     setAuthTab('register');
                                     setAuthError('');
                                 }}
-                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
-                                    authTab === 'register'
+                                className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${authTab === 'register'
                                         ? 'bg-sky-600 text-white shadow-sm'
                                         : 'text-slate-600 hover:text-slate-900'
-                                }`}
+                                    }`}
                             >
                                 <UserPlus className="w-3.5 h-3.5" />
                                 <span>Daftar Member Baru</span>
@@ -1888,15 +1141,15 @@ function CustomerLandingView({
                                 {authTab === 'login'
                                     ? 'Masuk ke Akun Pelanggan'
                                     : authTab === 'forgot'
-                                    ? 'Atur Ulang Sandi Akun'
-                                    : 'Daftar Member Chesa Laundry'}
+                                        ? 'Atur Ulang Sandi Akun'
+                                        : 'Daftar Member Chesa Laundry'}
                             </h3>
                             <p className="text-xs text-slate-500 mt-0.5">
                                 {authTab === 'login'
                                     ? 'Masukkan nomor WhatsApp dan sandi yang sudah terdaftar.'
                                     : authTab === 'forgot'
-                                    ? 'Verifikasi menggunakan Nomor WhatsApp terdaftar dan salah satu Kode Order Anda.'
-                                    : 'Buat akun member dengan sandi minimal 4 karakter agar riwayat & profil Anda aman.'}
+                                        ? 'Verifikasi menggunakan Nomor WhatsApp terdaftar dan salah satu Kode Order Anda.'
+                                        : 'Buat akun member dengan sandi minimal 4 karakter agar riwayat & profil Anda aman.'}
                             </p>
                         </div>
 
@@ -1966,8 +1219,8 @@ function CustomerLandingView({
                                         {authTab === 'login'
                                             ? 'Sandi / PIN *'
                                             : authTab === 'forgot'
-                                            ? 'Sandi / PIN Baru (Min. 4 Karakter) *'
-                                            : 'Buat Sandi / PIN (Min. 4 Karakter) *'}
+                                                ? 'Sandi / PIN Baru (Min. 4 Karakter) *'
+                                                : 'Buat Sandi / PIN (Min. 4 Karakter) *'}
                                     </label>
                                     {authTab === 'login' && (
                                         <button
@@ -2056,8 +1309,8 @@ function CustomerLandingView({
                                             {authTab === 'login'
                                                 ? 'Masuk & Mulai Order'
                                                 : authTab === 'forgot'
-                                                ? 'Simpan Sandi Baru & Masuk'
-                                                : 'Simpan Akun & Mulai Order'}
+                                                    ? 'Simpan Sandi Baru & Masuk'
+                                                    : 'Simpan Akun & Mulai Order'}
                                         </span>
                                     </>
                                 )}
@@ -2283,7 +1536,7 @@ export default function App() {
     const [orders, setOrders] = useState(INITIAL_ORDERS);
     const [customQrisImage, setCustomQrisImage] = useState('');
 
-    const [toastMessage, setToastMessage] = useState(null);
+    const { toast, triggerToast, dismissToast } = useToast(4500);
 
     const loadMemberOrders = async (rawPhone) => {
         const normalizedPhone = normalizePhoneId(rawPhone);
@@ -3177,13 +2430,6 @@ export default function App() {
         setIsAdminRoute(false);
     };
 
-    const triggerToast = (title, description) => {
-        setToastMessage({ title, description });
-        setTimeout(() => {
-            setToastMessage(null);
-        }, 4500);
-    };
-
     const getCustomerShareUrl = () => window.location.href.split('#')[0];
     const getAdminShareUrl = () => `${window.location.href.split('#')[0]}#/admin`;
 
@@ -3287,7 +2533,7 @@ export default function App() {
                 p_lat: newOrderData.lat,
                 p_lng: newOrderData.lng,
                 p_pickup_date: newOrderData.pickupDate || getTodayDateISO(),
-                p_pickup_session: newOrderData.pickupSlot,
+                p_pickup_session: newOrderData.pickupSlotId || newOrderData.pickupSlot,
                 p_notes: newOrderData.notes || '',
                 p_items: newOrderData.items,
                 p_pdp_consent: Boolean(newOrderData.pdpConsent)
@@ -3317,7 +2563,8 @@ export default function App() {
                 lat: rawOrder.lat ?? newOrderData.lat,
                 lng: rawOrder.lng ?? newOrderData.lng,
                 distance_km: rawOrder.distance_km ?? newOrderData.distanceKm,
-                pickup_session: rawOrder.pickup_session || newOrderData.pickupSlot,
+                pickup_session: rawOrder.pickup_session || newOrderData.pickupSlotId || newOrderData.pickupSlot,
+                delivery_mode: rawOrder.delivery_mode || newOrderData.deliveryMode || 'PICKUP',
                 notes: rawOrder.notes ?? newOrderData.notes,
                 items:
                     Array.isArray(rawOrder.order_items) || Array.isArray(rawOrder.items)
@@ -3467,7 +2714,13 @@ export default function App() {
         }
     };
 
-    const handleAdminIssueBill = async (order, updatedItems, grandTotal, weighingPhotoUrl) => {
+    const handleAdminIssueBill = async (
+        order,
+        updatedItems,
+        grandTotal,
+        weighingPhotoUrl,
+        deliveryFee = 0
+    ) => {
         if (!supabase) return false;
         try {
             const { error } = await supabase.rpc('admin_issue_bill', {
@@ -3482,7 +2735,7 @@ export default function App() {
                 p_weighing_photo_url: weighingPhotoUrl || ''
             });
             if (error) {
-                triggerToast('Gagal Menerbitkan Tagihan', error.message || 'Periksa sesi admin Anda.');
+                triggerToast('Gagal Menerbitkan Tagihan', error.message || 'Periksa sesi admin Anda.', 'error');
                 return false;
             }
             persistOrders((prev) =>
@@ -3492,6 +2745,7 @@ export default function App() {
                             ...ord,
                             items: updatedItems,
                             totalPrice: grandTotal,
+                            deliveryFee,
                             weighingPhotoUrl: weighingPhotoUrl || '',
                             status: 'MENUNGGU_BAYAR'
                         }
@@ -3501,7 +2755,7 @@ export default function App() {
             return true;
         } catch (err) {
             console.error('Error admin_issue_bill:', err);
-            triggerToast('Gagal Menerbitkan Tagihan', 'Periksa koneksi internet Anda.');
+            triggerToast('Gagal Menerbitkan Tagihan', 'Periksa koneksi internet Anda.', 'error');
             return false;
         }
     };
@@ -3677,16 +2931,16 @@ export default function App() {
                     </div>
                 </header>
 
-                {toastMessage && (
+                {toast && (
                     <div className="fixed bottom-5 right-5 z-50 max-w-md w-[calc(100%-2.5rem)] bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
                         <div className="p-2 rounded-xl bg-sky-500/20 text-sky-400 shrink-0">
                             <Bell className="w-5 h-5" />
                         </div>
                         <div className="flex-1">
-                            <h4 className="text-sm font-bold text-amber-300">{toastMessage.title}</h4>
-                            <p className="text-xs text-slate-300 mt-0.5 break-all">{toastMessage.description}</p>
+                            <h4 className="text-sm font-bold text-amber-300">{toast.title}</h4>
+                            <p className="text-xs text-slate-300 mt-0.5 break-all">{toast.message}</p>
                         </div>
-                        <button onClick={() => setToastMessage(null)} className="text-slate-400 hover:text-white text-xs">
+                        <button onClick={dismissToast} className="text-slate-400 hover:text-white text-xs">
                             ✕
                         </button>
                     </div>
@@ -3843,16 +3097,16 @@ export default function App() {
                 </div>
             </header>
 
-            {toastMessage && (
+            {toast && (
                 <div className="fixed bottom-5 right-5 z-50 max-w-md w-[calc(100%-2.5rem)] bg-slate-900 text-white p-4 rounded-2xl shadow-2xl border border-slate-700 flex items-start gap-3">
                     <div className="p-2 rounded-xl bg-amber-400/20 text-amber-300 shrink-0">
                         <Bell className="w-5 h-5" />
                     </div>
                     <div className="flex-1">
-                        <h4 className="text-sm font-bold text-amber-300">{toastMessage.title}</h4>
-                        <p className="text-xs text-slate-300 mt-0.5 break-all">{toastMessage.description}</p>
+                        <h4 className="text-sm font-bold text-amber-300">{toast.title}</h4>
+                        <p className="text-xs text-slate-300 mt-0.5 break-all">{toast.message}</p>
                     </div>
-                    <button onClick={() => setToastMessage(null)} className="text-slate-400 hover:text-white text-xs">
+                    <button onClick={dismissToast} className="text-slate-400 hover:text-white text-xs">
                         ✕
                     </button>
                 </div>
