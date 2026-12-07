@@ -1636,6 +1636,47 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
 // ==========================================
 // MAIN APP COMPONENT
 // ==========================================
+const calcHaversineKm = calculateHaversineKm;
+
+function optimizePickupRoute(pickupOrders = []) {
+    if (!Array.isArray(pickupOrders) || pickupOrders.length === 0) return [];
+    const remaining = [...pickupOrders];
+    const ordered = [];
+    let curLat = OUTLET_CONFIG?.coordinates?.lat ?? -7.0566;
+    let curLng = OUTLET_CONFIG?.coordinates?.lng ?? 110.4272;
+
+    while (remaining.length > 0) {
+        let bestIdx = 0;
+        let bestKm = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+            const stop = remaining[i];
+            const sLat = Number(stop.lat);
+            const sLng = Number(stop.lng);
+            const dist =
+                Number.isFinite(sLat) && Number.isFinite(sLng)
+                    ? calculateHaversineKm(curLat, curLng, sLat, sLng)
+                    : 999;
+            if (dist < bestKm) {
+                bestKm = dist;
+                bestIdx = i;
+            }
+        }
+        const [nextStop] = remaining.splice(bestIdx, 1);
+        const legKm = Number.isFinite(bestKm) && bestKm < 999 ? +bestKm.toFixed(2) : 0.5;
+        const legEta = Math.max(2, Math.round(legKm * 3.5));
+        ordered.push({
+            ...nextStop,
+            legKm,
+            legEta
+        });
+        if (Number.isFinite(Number(nextStop.lat)) && Number.isFinite(Number(nextStop.lng))) {
+            curLat = Number(nextStop.lat);
+            curLng = Number(nextStop.lng);
+        }
+    }
+    return ordered;
+}
+
 export default function App() {
     const detectAdminRoute = () => {
         const params = new URLSearchParams(window.location.search);
