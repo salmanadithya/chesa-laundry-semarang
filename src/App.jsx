@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
     Shirt,
@@ -729,16 +730,20 @@ function FloatingWebsiteChatWidget({
     const [isOpen, setIsOpen] = useState(false);
     const [guestName, setGuestName] = useState('');
     const [draft, setDraft] = useState('');
-    const [position, setPosition] = useState(null);
-    const bottomRef = useRef(null);
-    const dragRef = useRef({
-        isDragging: false,
-        moved: false,
-        startX: 0,
-        startY: 0,
-        originX: 0,
-        originY: 0
+    const [pos, setPos] = useState(() => {
+        if (typeof window === 'undefined') return { x: 280, y: 480 };
+        const bottomGap = window.innerWidth >= 1024 ? 92 : 140;
+        return {
+            x: Math.max(12, window.innerWidth - 84),
+            y: Math.max(12, window.innerHeight - bottomGap)
+        };
     });
+
+    const bottomRef = useRef(null);
+    const draggingRef = useRef(false);
+    const movedRef = useRef(false);
+    const dragOffsetRef = useRef({ x: 0, y: 0 });
+    const openOnReleaseRef = useRef(false);
 
     const normalizedCustPhone = normalizePhoneId(
         customerAccount?.normalizedPhone || customerAccount?.phone || ''
@@ -747,38 +752,83 @@ function FloatingWebsiteChatWidget({
     const senderDisplayName =
         customerAccount?.customerName || guestName.trim() || 'Pengunjung Website';
 
-    const clampPosition = (rawX, rawY, openState) => {
+    const clampToViewport = (rawX, rawY, openState) => {
         if (typeof window === 'undefined') return { x: rawX, y: rawY };
-        const boxWidth = openState ? Math.min(360, window.innerWidth - 24) : 60;
-        const boxHeight = openState ? Math.min(470, window.innerHeight - 32) : 60;
-        const maxX = Math.max(12, window.innerWidth - boxWidth - 12);
-        const maxY = Math.max(12, window.innerHeight - boxHeight - 12);
+        const width = openState ? Math.min(360, window.innerWidth - 24) : 64;
+        const height = openState ? Math.min(480, window.innerHeight - 32) : 64;
+        const maxX = Math.max(12, window.innerWidth - width - 12);
+        const maxY = Math.max(12, window.innerHeight - height - 12);
         return {
             x: Math.min(Math.max(12, rawX), maxX),
             y: Math.min(Math.max(12, rawY), maxY)
         };
     };
 
+    // Jaga agar widget selalu berada di dalam layar saat dibuka/ditutup atau layar di-resize
     useEffect(() => {
-        if (typeof window === 'undefined') return;
-        setPosition((prev) => {
-            if (!prev) {
-                const defaultBottomOffset = window.innerWidth >= 1024 ? 88 : 132;
-                return clampPosition(
-                    window.innerWidth - 76,
-                    window.innerHeight - defaultBottomOffset,
-                    isOpen
-                );
-            }
-            return clampPosition(prev.x, prev.y, isOpen);
-        });
-
-        const handleResize = () => {
-            setPosition((prev) => (prev ? clampPosition(prev.x, prev.y, isOpen) : prev));
+        setPos((prev) => clampToViewport(prev.x, prev.y, isOpen));
+        const onResize = () => {
+            setPos((prev) => clampToViewport(prev.x, prev.y, isOpen));
         };
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
     }, [isOpen]);
+
+    // Listener global pada window agar proses geser tidak pernah putus saat kursor bergerak cepat
+    useEffect(() => {
+        const handleMove = (clientX, clientY) => {
+            if (!draggingRef.current) return;
+            const nextX = clientX - dragOffsetRef.current.x;
+            const nextY = clientY - dragOffsetRef.current.y;
+            movedRef.current = true;
+            setPos(clampToViewport(nextX, nextY, isOpen));
+        };
+
+        const onMouseMove = (e) => {
+            if (!draggingRef.current) return;
+            e.preventDefault();
+            handleMove(e.clientX, e.clientY);
+        };
+
+        const onTouchMove = (e) => {
+            if (!draggingRef.current || !e.touches?.[0]) return;
+            e.preventDefault();
+            handleMove(e.touches[0].clientX, e.touches[0].clientY);
+        };
+
+        const onEnd = () => {
+            if (!draggingRef.current) return;
+            draggingRef.current = false;
+            const shouldOpen = openOnReleaseRef.current && !movedRef.current;
+            openOnReleaseRef.current = false;
+            movedRef.current = false;
+            if (shouldOpen) {
+                setIsOpen(true);
+            }
+        };
+
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onEnd);
+        window.addEventListener('touchmove', onTouchMove, { passive: false });
+        window.addEventListener('touchend', onEnd);
+
+        return () => {
+            window.removeEventListener('mousemove', onMouseMove);
+            window.removeEventListener('mouseup', onEnd);
+            window.removeEventListener('touchmove', onTouchMove);
+            window.removeEventListener('touchend', onEnd);
+        };
+    }, [isOpen]);
+
+    const startDrag = (clientX, clientY, openWhenClicked = false) => {
+        draggingRef.current = true;
+        movedRef.current = false;
+        openOnReleaseRef.current = openWhenClicked;
+        dragOffsetRef.current = {
+            x: clientX - pos.x,
+            y: clientY - pos.y
+        };
+    };
 
     useEffect(() => {
         if (isOpen) {
@@ -791,55 +841,6 @@ function FloatingWebsiteChatWidget({
             bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
         }
     }, [isOpen, messages.length]);
-
-    const handlePointerDown = (e) => {
-        if (e.button !== undefined && e.button !== 0) return;
-        const currentPos = position || {
-            x: typeof window !== 'undefined' ? window.innerWidth - 76 : 260,
-            y: typeof window !== 'undefined' ? window.innerHeight - 132 : 480
-        };
-        try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-        } catch (_) {}
-        dragRef.current = {
-            isDragging: true,
-            moved: false,
-            startX: e.clientX,
-            startY: e.clientY,
-            originX: currentPos.x,
-            originY: currentPos.y
-        };
-    };
-
-    const handlePointerMove = (e) => {
-        if (!dragRef.current.isDragging) return;
-        const dx = e.clientX - dragRef.current.startX;
-        const dy = e.clientY - dragRef.current.startY;
-        if (Math.hypot(dx, dy) > 5) {
-            dragRef.current.moved = true;
-        }
-        setPosition(
-            clampPosition(
-                dragRef.current.originX + dx,
-                dragRef.current.originY + dy,
-                isOpen
-            )
-        );
-    };
-
-    const handlePointerUp = (e, openOnTap = false) => {
-        if (!dragRef.current.isDragging) return;
-        try {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-        } catch (_) {}
-        const wasMoved = dragRef.current.moved;
-        dragRef.current.isDragging = false;
-        dragRef.current.moved = false;
-
-        if (openOnTap && !wasMoved) {
-            setIsOpen(true);
-        }
-    };
 
     const handleSend = (e) => {
         e.preventDefault();
@@ -856,27 +857,29 @@ function FloatingWebsiteChatWidget({
         'Hubungi Admin Manusia'
     ];
 
-    const posStyle = position
-        ? {
-              left: 0,
-              top: 0,
-              transform: `translate3d(${position.x}px, ${position.y}px, 0)`
-          }
-        : {
-              right: '16px',
-              bottom: '84px'
-          };
-
-    return (
-        <div style={posStyle} className="fixed z-50">
+    const widgetMarkup = (
+        <div
+            style={{
+                position: 'fixed',
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
+                zIndex: 9999
+            }}
+        >
             {isOpen ? (
                 <div className="w-[330px] sm:w-[360px] bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[78vh]">
+                    {/* Header sebagai pegangan geser (Drag Handle) */}
                     <div
-                        onPointerDown={handlePointerDown}
-                        onPointerMove={handlePointerMove}
-                        onPointerUp={(e) => handlePointerUp(e, false)}
+                        onMouseDown={(e) => {
+                            if (e.button === 0) startDrag(e.clientX, e.clientY, false);
+                        }}
+                        onTouchStart={(e) => {
+                            if (e.touches?.[0]) {
+                                startDrag(e.touches[0].clientX, e.touches[0].clientY, false);
+                            }
+                        }}
                         title="Tahan & geser header ini untuk memindahkan jendela chat"
-                        className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 touch-none select-none cursor-grab active:cursor-grabbing"
+                        className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
                     >
                         <div className="flex items-center gap-2 min-w-0">
                             <div className="w-8 h-8 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0">
@@ -887,12 +890,13 @@ function FloatingWebsiteChatWidget({
                                     Live Chat Chesa Laundry
                                 </h4>
                                 <p className="text-[10px] text-slate-300 truncate">
-                                    Admin Online • Geser header untuk pindah
+                                    ⋮⋮ Geser header ini untuk pindah posisi
                                 </p>
                             </div>
                         </div>
                         <div
-                            onPointerDown={(e) => e.stopPropagation()}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onTouchStart={(e) => e.stopPropagation()}
                             className="flex items-center gap-1 shrink-0"
                         >
                             <a
@@ -1020,21 +1024,38 @@ function FloatingWebsiteChatWidget({
                     </form>
                 </div>
             ) : (
-                <button
-                    type="button"
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={(e) => handlePointerUp(e, true)}
-                    title="Klik untuk buka Live Chat • Tahan & geser untuk pindah posisi"
-                    aria-label="Live Chat Chesa Laundry (Bisa digeser)"
-                    className="w-14 h-14 rounded-full bg-gradient-to-br from-sky-600 to-indigo-700 hover:from-sky-500 hover:to-indigo-600 text-white shadow-xl border-2 border-white flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing relative"
+                <div
+                    role="button"
+                    tabIndex={0}
+                    onMouseDown={(e) => {
+                        if (e.button === 0) startDrag(e.clientX, e.clientY, true);
+                    }}
+                    onTouchStart={(e) => {
+                        if (e.touches?.[0]) {
+                            startDrag(e.touches[0].clientX, e.touches[0].clientY, true);
+                        }
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') setIsOpen(true);
+                    }}
+                    title="Klik untuk buka chat • Tahan & geser untuk pindah posisi"
+                    aria-label="Live Chat Chesa Laundry (Tahan & geser untuk pindah posisi)"
+                    className="w-15 h-15 p-3.5 rounded-full bg-gradient-to-br from-sky-600 to-indigo-700 hover:from-sky-500 hover:to-indigo-600 text-white shadow-2xl border-2 border-white flex flex-col items-center justify-center select-none cursor-grab active:cursor-grabbing relative"
                 >
                     <MessageCircle className="w-6 h-6" />
+                    <span className="text-[8px] font-extrabold tracking-tight leading-none mt-0.5">
+                        GESER
+                    </span>
                     <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-white" />
-                </button>
+                </div>
             )}
         </div>
     );
+
+    if (typeof document !== 'undefined') {
+        return createPortal(widgetMarkup, document.body);
+    }
+    return widgetMarkup;
 }
 
 // ==========================================
