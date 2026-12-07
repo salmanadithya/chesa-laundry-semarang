@@ -4095,22 +4095,37 @@ function CustomerView({
                                 </div>
                             </div>
 
-                            <CustomerInteractiveMap
-                                selectedLat={selectedLat}
-                                selectedLng={selectedLng}
-                                onSelectCoords={(lat, lng) => {
+                            <LeafletMapPicker
+                                lat={selectedLat}
+                                lng={selectedLng}
+                                addressText={addressDetail}
+                                isAddressEditedManually={isAddressManuallyEdited}
+                                onLocationChange={(lat, lng) => {
                                     setSelectedLat(lat);
                                     setSelectedLng(lng);
+                                    const toRad = (deg) => (deg * Math.PI) / 180;
+                                    const oLat = -7.0566;
+                                    const oLng = 110.4272;
+                                    const dLat = toRad(lat - oLat);
+                                    const dLng = toRad(lng - oLng);
+                                    const a =
+                                        Math.sin(dLat / 2) ** 2 +
+                                        Math.cos(toRad(oLat)) *
+                                            Math.cos(toRad(lat)) *
+                                            Math.sin(dLng / 2) ** 2;
+                                    const straightKm =
+                                        6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                                    const estRoadKm = Number((straightKm * 1.25).toFixed(2));
+                                    const estMin = Math.max(3, Math.round(estRoadKm * 3.5));
+                                    setRoadMetrics({
+                                        distanceKm: estRoadKm,
+                                        durationMin: estMin
+                                    });
                                 }}
-                                onReverseGeocodeResult={(autoAddr, fromManualDrag) => {
-                                    if (fromManualDrag || !isAddressManuallyEdited || !addressDetail.trim()) {
-                                        setAddressDetail(autoAddr);
-                                        setIsAddressManuallyEdited(false);
-                                    }
+                                onAcceptSuggestedAddress={(autoAddr) => {
+                                    setAddressDetail(autoAddr);
+                                    setIsAddressManuallyEdited(false);
                                 }}
-                                onRoadMetricsChange={(metrics) => setRoadMetrics(metrics)}
-                                onGpsClick={handleUseCurrentGps}
-                                gpsLoading={gpsLoading}
                             />
 
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 px-1">
