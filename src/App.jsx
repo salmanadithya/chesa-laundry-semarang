@@ -731,10 +731,12 @@ function FloatingWebsiteChatWidget({
     const [guestName, setGuestName] = useState('');
     const [draft, setDraft] = useState('');
     const [pos, setPos] = useState(() => {
-        if (typeof window === 'undefined') return { x: 280, y: 480 };
-        const bottomGap = window.innerWidth >= 1024 ? 92 : 140;
+        if (typeof window === 'undefined') return { x: 240, y: 480 };
+        const isDesktop = window.innerWidth >= 1024;
+        const launcherWidth = isDesktop ? 156 : 144;
+        const bottomGap = isDesktop ? 84 : 132;
         return {
-            x: Math.max(12, window.innerWidth - 84),
+            x: Math.max(12, window.innerWidth - launcherWidth - 16),
             y: Math.max(12, window.innerHeight - bottomGap)
         };
     });
@@ -742,6 +744,7 @@ function FloatingWebsiteChatWidget({
     const bottomRef = useRef(null);
     const draggingRef = useRef(false);
     const movedRef = useRef(false);
+    const dragStartRef = useRef({ x: 0, y: 0 });
     const dragOffsetRef = useRef({ x: 0, y: 0 });
     const openOnReleaseRef = useRef(false);
 
@@ -754,8 +757,8 @@ function FloatingWebsiteChatWidget({
 
     const clampToViewport = (rawX, rawY, openState) => {
         if (typeof window === 'undefined') return { x: rawX, y: rawY };
-        const width = openState ? Math.min(360, window.innerWidth - 24) : 64;
-        const height = openState ? Math.min(480, window.innerHeight - 32) : 64;
+        const width = openState ? Math.min(376, window.innerWidth - 24) : 156;
+        const height = openState ? Math.min(510, window.innerHeight - 28) : 52;
         const maxX = Math.max(12, window.innerWidth - width - 12);
         const maxY = Math.max(12, window.innerHeight - height - 12);
         return {
@@ -764,7 +767,6 @@ function FloatingWebsiteChatWidget({
         };
     };
 
-    // Jaga agar widget selalu berada di dalam layar saat dibuka/ditutup atau layar di-resize
     useEffect(() => {
         setPos((prev) => clampToViewport(prev.x, prev.y, isOpen));
         const onResize = () => {
@@ -774,13 +776,18 @@ function FloatingWebsiteChatWidget({
         return () => window.removeEventListener('resize', onResize);
     }, [isOpen]);
 
-    // Listener global pada window agar proses geser tidak pernah putus saat kursor bergerak cepat
     useEffect(() => {
         const handleMove = (clientX, clientY) => {
             if (!draggingRef.current) return;
+            const dist = Math.hypot(
+                clientX - dragStartRef.current.x,
+                clientY - dragStartRef.current.y
+            );
+            if (dist > 5) {
+                movedRef.current = true;
+            }
             const nextX = clientX - dragOffsetRef.current.x;
             const nextY = clientY - dragOffsetRef.current.y;
-            movedRef.current = true;
             setPos(clampToViewport(nextX, nextY, isOpen));
         };
 
@@ -824,6 +831,7 @@ function FloatingWebsiteChatWidget({
         draggingRef.current = true;
         movedRef.current = false;
         openOnReleaseRef.current = openWhenClicked;
+        dragStartRef.current = { x: clientX, y: clientY };
         dragOffsetRef.current = {
             x: clientX - pos.x,
             y: clientY - pos.y
@@ -867,8 +875,8 @@ function FloatingWebsiteChatWidget({
             }}
         >
             {isOpen ? (
-                <div className="w-[330px] sm:w-[360px] bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[78vh]">
-                    {/* Header sebagai pegangan geser (Drag Handle) */}
+                <div className="w-[calc(100vw-24px)] sm:w-[376px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[80vh]">
+                    {/* Header Deep Slate Navy + Drag Handle */}
                     <div
                         onMouseDown={(e) => {
                             if (e.button === 0) startDrag(e.clientX, e.clientY, false);
@@ -879,37 +887,40 @@ function FloatingWebsiteChatWidget({
                             }
                         }}
                         title="Tahan & geser header ini untuk memindahkan jendela chat"
-                        className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
+                        className="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between gap-2.5 select-none cursor-grab active:cursor-grabbing border-b border-slate-800"
                     >
-                        <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="relative w-9 h-9 rounded-xl bg-sky-600/20 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
                                 <MessageCircle className="w-4 h-4" />
+                                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
                             </div>
                             <div className="min-w-0">
-                                <h4 className="text-xs font-extrabold text-amber-300 truncate">
+                                <h4 className="text-[13px] font-bold text-white tracking-tight truncate">
                                     Live Chat Chesa Laundry
                                 </h4>
-                                <p className="text-[10px] text-slate-300 truncate">
-                                    ⋮⋮ Geser header ini untuk pindah posisi
+                                <p className="text-[11px] text-slate-300 truncate">
+                                    Admin & Bot Online • ⋮⋮ Geser header
                                 </p>
                             </div>
                         </div>
+
                         <div
                             onMouseDown={(e) => e.stopPropagation()}
                             onTouchStart={(e) => e.stopPropagation()}
-                            className="flex items-center gap-1 shrink-0"
+                            className="flex items-center gap-1.5 shrink-0"
                         >
                             <a
                                 href={`tel:${OUTLET_INFO.phoneRaw}`}
-                                className="p-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white"
+                                className="w-9 h-9 rounded-xl bg-sky-600 hover:bg-sky-500 text-white flex items-center justify-center transition-colors"
                                 title={`Telepon ${OUTLET_INFO.phoneDisplay}`}
+                                aria-label={`Telepon ${OUTLET_INFO.phoneDisplay}`}
                             >
-                                <Phone className="w-3.5 h-3.5" />
+                                <Phone className="w-4 h-4" />
                             </a>
                             <button
                                 type="button"
                                 onClick={() => setIsOpen(false)}
-                                className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center"
+                                className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center transition-colors"
                                 aria-label="Tutup Live Chat"
                             >
                                 ✕
@@ -917,38 +928,41 @@ function FloatingWebsiteChatWidget({
                         </div>
                     </div>
 
+                    {/* Input Nama Pengunjung (Jika Belum Login) */}
                     {!customerAccount && (
-                        <div className="px-3 py-2 bg-amber-50 border-b border-amber-200">
+                        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200">
                             <input
                                 type="text"
-                                placeholder="Nama Anda (opsional sebelum chat)..."
+                                aria-label="Nama Anda (opsional sebelum chat)"
+                                placeholder="Nama Anda (opsional sebelum mulai chat)..."
                                 value={guestName}
                                 onChange={(e) => setGuestName(e.target.value)}
-                                className="w-full px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20"
                             />
                         </div>
                     )}
 
-                    <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-slate-50 min-h-[220px] max-h-[300px]">
+                    {/* Area Percakapan */}
+                    <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/80 min-h-[230px] max-h-[310px]">
                         <div className="flex flex-col items-start">
-                            <span className="text-[9px] text-slate-400 mb-0.5 px-1">
+                            <span className="text-[11px] font-medium text-slate-600 mb-1 px-1">
                                 Admin Chesa Laundry • Sapaan Awal
                             </span>
-                            <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-sm p-3 text-[11px] text-slate-700 shadow-sm leading-relaxed space-y-1.5">
+                            <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-sm p-3.5 text-xs text-slate-700 shadow-sm leading-relaxed space-y-2">
                                 <p>
                                     Hai{customerAccount?.customerName ? `, Kak ${customerAccount.customerName}` : ''}! 👋 Selamat datang di{' '}
-                                    <strong>Chesa Laundry</strong>! 🧺 Ada yang bisa kami bantu hari ini?
+                                    <strong className="text-slate-900">Chesa Laundry</strong>! 🧺 Ada yang bisa kami bantu hari ini?
                                 </p>
                                 <p>
                                     Silakan tulis pesan di bawah ini, atau butuh respon lebih cepat? Langsung hubungi WhatsApp kami di{' '}
-                                    <strong>{OUTLET_INFO.phoneDisplay}</strong>.
+                                    <strong className="text-slate-900 tabular-nums">{OUTLET_INFO.phoneDisplay}</strong>.
                                 </p>
-                                <p className="text-[10px] text-slate-600">
+                                <p className="text-[11px] text-slate-600 pt-1 border-t border-slate-100">
                                     📍 Jl. Durian Raya No. 15A, Pedalangan.
                                     <br />
                                     Yuk, percayakan urusan pakaian bersih dan wangi kepada Chesa Laundry! ✨
                                 </p>
-                                <p className="font-extrabold text-sky-800">
+                                <p className="font-bold text-sky-700 text-[11px]">
                                     Chesa Laundry, solusi praktis untuk pakaian bersih setiap hari!
                                 </p>
                             </div>
@@ -961,11 +975,11 @@ function FloatingWebsiteChatWidget({
                                     key={msg.id}
                                     className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                                 >
-                                    <span className="text-[9px] text-slate-400 mb-0.5 px-1">
+                                    <span className="text-[11px] font-medium text-slate-600 mb-1 px-1 tabular-nums">
                                         {msg.senderName} • {msg.timeStr}
                                     </span>
                                     <div
-                                        className={`max-w-[85%] px-3 py-2 rounded-2xl text-[11px] leading-relaxed whitespace-pre-line shadow-sm ${
+                                        className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed whitespace-pre-line shadow-sm ${
                                             isMine
                                                 ? 'bg-sky-600 text-white rounded-br-sm'
                                                 : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
@@ -979,33 +993,36 @@ function FloatingWebsiteChatWidget({
                         <div ref={bottomRef} />
                     </div>
 
-                    <div className="px-3 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto">
+                    {/* Pertanyaan Cepat */}
+                    <div className="px-3 py-2.5 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto">
                         {quickQuestions.map((q) => (
                             <button
                                 key={q}
                                 type="button"
                                 onClick={() => onSendMessage(threadId, 'customer', senderDisplayName, q)}
-                                className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[10px] font-bold whitespace-nowrap"
+                                className="min-h-[32px] px-3 py-1 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-semibold whitespace-nowrap transition-colors shrink-0"
                             >
                                 {q}
                             </button>
                         ))}
                     </div>
 
+                    {/* Input Pesan */}
                     <form
                         onSubmit={handleSend}
-                        className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2"
+                        className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
                     >
                         <input
                             type="text"
                             value={draft}
                             onChange={(e) => setDraft(e.target.value)}
+                            aria-label="Tulis pesan ke Chesa Laundry"
                             placeholder="Tulis pesan ke Chesa Laundry..."
-                            className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20"
                         />
                         <button
                             type="submit"
-                            className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center justify-center shrink-0"
+                            className="min-h-[42px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white text-xs font-semibold flex items-center justify-center shrink-0 shadow-sm transition-all"
                             aria-label="Kirim pesan"
                         >
                             <svg
@@ -1038,15 +1055,18 @@ function FloatingWebsiteChatWidget({
                     onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') setIsOpen(true);
                     }}
-                    title="Klik untuk buka chat • Tahan & geser untuk pindah posisi"
-                    aria-label="Live Chat Chesa Laundry (Tahan & geser untuk pindah posisi)"
-                    className="w-15 h-15 p-3.5 rounded-full bg-gradient-to-br from-sky-600 to-indigo-700 hover:from-sky-500 hover:to-indigo-600 text-white shadow-2xl border-2 border-white flex flex-col items-center justify-center select-none cursor-grab active:cursor-grabbing relative"
+                    title="Klik untuk buka Live Chat • Tahan & geser untuk pindah posisi"
+                    aria-label="Live Chat Chesa Laundry (Klik untuk membuka, tahan dan geser untuk memindahkan)"
+                    className="min-h-[48px] pl-2.5 pr-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white shadow-xl border border-slate-700/80 flex items-center gap-2.5 select-none cursor-grab active:cursor-grabbing transition-colors"
                 >
-                    <MessageCircle className="w-6 h-6" />
-                    <span className="text-[8px] font-extrabold tracking-tight leading-none mt-0.5">
-                        GESER
+                    <span className="relative w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0">
+                        <MessageCircle className="w-4 h-4" />
+                        <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
                     </span>
-                    <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-white" />
+                    <div className="flex flex-col text-left leading-tight">
+                        <span className="text-xs font-bold text-white">Live Chat</span>
+                        <span className="text-[10px] text-slate-300">⋮⋮ Geser</span>
+                    </div>
                 </div>
             )}
         </div>
