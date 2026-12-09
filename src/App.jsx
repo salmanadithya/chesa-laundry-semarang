@@ -1677,6 +1677,8 @@ function optimizePickupRoute(pickupOrders = []) {
     return ordered;
 }
 
+const MAX_SERVICE_RADIUS_KM = OUTLET_CONFIG?.deliveryRules?.maxRadiusKm ?? 5;
+
 export default function App() {
     const detectAdminRoute = () => {
         const params = new URLSearchParams(window.location.search);
