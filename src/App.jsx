@@ -1699,6 +1699,60 @@ function optimizePickupRoute(pickupOrders = []) {
 
 const MAX_SERVICE_RADIUS_KM = OUTLET_CONFIG?.deliveryRules?.maxRadiusKm ?? 5;
 
+async function compressImageDataUrl(file, maxDimOrOptions = 1280, qualityArg = 0.82) {
+    if (!file) throw new Error('File gambar tidak ditemukan.');
+    const maxDim =
+        typeof maxDimOrOptions === 'object' && maxDimOrOptions !== null
+            ? Number(maxDimOrOptions.maxWidth || maxDimOrOptions.maxDim || 1280)
+            : Number(maxDimOrOptions) || 1280;
+    const quality =
+        typeof maxDimOrOptions === 'object' && maxDimOrOptions !== null
+            ? Number(maxDimOrOptions.quality || qualityArg)
+            : Number(qualityArg) || 0.82;
+
+    const rawDataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.readAsDataURL(file);
+    });
+
+    return await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                let { width, height } = img;
+                if (width > maxDim || height > maxDim) {
+                    if (width >= height) {
+                        height = Math.round((height * maxDim) / width);
+                        width = maxDim;
+                    } else {
+                        width = Math.round((width * maxDim) / height);
+                        height = maxDim;
+                    }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, width);
+                canvas.height = Math.max(1, height);
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    resolve(rawDataUrl);
+                    return;
+                }
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+                resolve(canvas.toDataURL(outputMime, quality));
+            } catch (_) {
+                resolve(rawDataUrl);
+            }
+        };
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
+    });
+}
+
 export default function App() {
     const detectAdminRoute = () => {
         const params = new URLSearchParams(window.location.search);
