@@ -1,0 +1,111 @@
+RANGKUMAN DAN IDENTIFIKASI MASALAH WAWANCARA LAUNDRY
+===================================================
+
+1. RANGKUMAN HASIL WAWANCARA
+----------------------------
+
+A. Profil Usaha
+
+- Banyak pelanggan merupakan mahasiswa.
+- Promosi dilakukan melalui rekomendasi dari teman ke teman (word of mouth).
+- Usaha laundry menyediakan layanan antar jemput gratis.
+- Pilihan layanan meliputi reguler, express, dan kilat.
+- Pelanggan dapat memilih layanan cuci kering lipat dan setrika.
+
+B. Proses Bisnis Laundry
+
+ 1. Pelanggan menghubungi pihak laundry.
+ 2. Pelanggan menanyakan harga dan memilih layanan.
+ 3. Pelanggan mengirimkan lokasi melalui fitur berbagi lokasi (share location).
+ 4. Pihak laundry menentukan jadwal penjemputan.
+ 5. Pakaian dijemput dan ditimbang.
+ 6. Pesanan dicatat dan dimasukkan ke antrean berdasarkan prioritas.
+ 7. Pakaian dicuci secara terpisah untuk setiap pelanggan.
+ 8. Pakaian dikeringkan menggunakan mesin atau dijemur.
+ 9. Pakaian disetrika atau dilipat sesuai permintaan.
+10. Pakaian dikemas dan diantarkan kembali kepada pelanggan.
+
+C. Ketentuan Operasional
+
+- Berat minimum untuk layanan laundry kiloan adalah 2 kg.
+- Pesanan express atau kilat diprioritaskan.
+- Penjemputan biasanya dilakukan pagi atau malam hari.
+- Satu mesin cuci digunakan untuk satu pelanggan dalam satu kali proses.
+- Hanya tersedia satu mesin pengering.
+- Setelah disetrika dengan setrika uap, pakaian harus didiamkan selama
+  1–2 jam sebelum dikemas.
+
+
+2. IDENTIFIKASI MASALAH
+-----------------------
+
+Permasalahan dan dampak yang dialami atau mungkin timbul
+
+ 1. Pencatatan pesanan masih manual.
+    Ada risiko kesalahan pencatatan dan kehilangan data pesanan.
+
+ 2. Pengelolaan antrean masih manual.
+    Pengelola bisa kesulitan menentukan prioritas pengerjaan.
+
+ 3. Pengaturan lokasi dan penjemputan masih manual.
+    Penjadwalan dan perjalanan bisa menjadi kurang efisien.
+
+ 4. Pembayaran pelanggan kadang tertunda.
+    Keterlambatan pembayaran dapat menghambat arus kas usaha.
+
+ 5. Penjemputan atau pengantaran kadang terlambat.
+    Keterlambatan dapat menurunkan kepuasan pelanggan.
+
+ 6. Pakaian terselip atau berisiko tertukar.
+    Pelanggan dapat mengajukan keluhan.
+
+ 7. Hanya tersedia satu mesin pengering.
+    Keterbatasan ini berpotensi memperlambat proses pengerjaan.
+
+ 8. Pengeringan pakaian bergantung pada cuaca.
+    Pakaian yang tidak kering sempurna berisiko berbau apek.
+
+ 9. Pelanggan pernah mengeluhkan bau pakaian.
+    Bau pakaian dapat memengaruhi penilaian pelanggan terhadap layanan.
+
+10. Pelanggan pernah berpindah ke laundry lain akibat keterlambatan.
+    Usaha kehilangan pelanggan, meskipun hal ini jarang terjadi.
+
+11. Lokasi usaha baru lebih sepi.
+    Kondisi ini berpotensi menurunkan jumlah pesanan.
+
+
+3. USULAN SOLUSI SISTEM INFORMASI
+---------------------------------
+
+Berikut fitur yang dapat diusulkan untuk pengembangan aplikasi atau
+situs web laundry berdasarkan permasalahan dalam wawancara.
+
+Permasalahan                  Usulan fitur
+----------------------------  ----------------------------------------------
+Pencatatan manual             Manajemen pesanan digital
+Pengelolaan antrean           Sistem antrean berdasarkan prioritas dan
+                              tenggat waktu
+Pengaturan antar jemput       Integrasi Google Maps dan penjadwalan
+Pembayaran tertunda           Pembayaran digital dan pengingat tagihan
+Keterlambatan pesanan         Notifikasi dan pemantauan status pesanan
+Pakaian tertukar              Identifikasi pesanan menggunakan kode QR
+Keluhan pelanggan             Fitur pengaduan dan evaluasi layanan
+Keterbatasan mesin            Penjadwalan penggunaan mesin
+Promosi usaha                 Fitur promo dan program loyalitas
+
+
+4. KESIMPULAN
+-------------
+
+Permasalahan utama usaha laundry ini adalah pengelolaan operasional yang
+masih dilakukan secara manual, terutama dalam pencatatan pesanan,
+pengaturan antrean, dan penjadwalan antar jemput. Pengelola juga menghadapi
+kendala pembayaran yang kadang tertunda.
+
+Pengembangan Sistem Informasi Manajemen Laundry Berbasis Web dapat membantu
+pengelola meningkatkan efisiensi operasional, mengurangi kesalahan
+pencatatan, serta meningkatkan kualitas pelayanan pelanggan.
+
+Dampak potensial dan usulan fitur merupakan hasil analisis wawancara.
+Keduanya masih perlu dikonfirmasi dengan pemilik usaha.
