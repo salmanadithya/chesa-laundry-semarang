@@ -1,0 +1,8 @@
+Identifikasi masalah:
+1. Proses transaksi masih manual
+2. Pencatatan transaksi dan layanan jasa masih manual
+3. pilihan bentuk jasa yang masih belum jelas
+4. Informasi antar jemput yang manual (via share lokasi whatsapp)
+
+Analisis akar masalah -> Manajemen dan Teknologi
+
