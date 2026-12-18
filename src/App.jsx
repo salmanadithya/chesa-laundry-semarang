@@ -91,6 +91,7 @@ import {
 import { buildDynamicQrisPayload, generateQrisDataUrl } from './lib/qris';
 import { uploadPrivateMedia, getSignedMediaUrl } from './lib/storage';
 import { getDynamicReportYears, exportFinanceWorkbookXlsx } from './lib/exportExcel';
+import { summarizeCartSelection } from './lib/orderEstimate';
 import { useToast } from './hooks/useToast';
 import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -3505,7 +3506,7 @@ function CustomerView({
     const [cartItems, setCartItems] = useState([
         { cartId: 'cart-init-1', serviceId: 'kl-setrika' }
     ]);
-    const [pickupSlotId, setPickupSlotId] = useState('sore');
+    const [pickupSlotId, setPickupSlotId] = useState('Sore');
     const [notes, setNotes] = useState('');
     const [gpsLoading, setGpsLoading] = useState(false);
     const [trackCodeInput, setTrackCodeInput] = useState('');
@@ -3523,6 +3524,10 @@ function CustomerView({
     const activeChatOrder = useMemo(
         () => myOrders.find((o) => o.id === chatOrderId) || null,
         [myOrders, chatOrderId]
+    );
+    const cartSummary = useMemo(
+        () => summarizeCartSelection(cartItems, getServiceById, roadMetrics.distanceKm),
+        [cartItems, roadMetrics.distanceKm]
     );
 
     const lastLoadedAccountKeyRef = useRef('');
@@ -4384,6 +4389,21 @@ function CustomerView({
                                 <p className="text-[11px] text-amber-900">
                                     *Setiap item dalam keranjang akan ditimbang/dihitung terpisah oleh admin di outlet agar harganya akurat.
                                 </p>
+                                {cartSummary.itemCount > 0 && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                                        <span className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 font-bold text-slate-800">
+                                            ⏱ Estimasi selesai: {cartSummary.estimatedFinishLabel}
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 font-bold text-emerald-800">
+                                            🚚 Gratis jemput min. {cartSummary.freePickupMinKg} kg
+                                        </span>
+                                        {!cartSummary.isWithinRadius && (
+                                            <span className="px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-300 font-bold text-rose-800">
+                                                ⚠ Jarak melebihi radius {cartSummary.maxRadiusKm} km (konfirmasi admin)
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         </div>
 
