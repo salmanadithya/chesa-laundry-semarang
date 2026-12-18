@@ -6,6 +6,26 @@ const outletClock = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
+const dateLabel = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta',
+});
+
+// Pesanan lama menyimpan label lengkap, sedangkan pesanan baru memakai ID sesi.
+export function normalizePickupSession(value) {
+    const label = String(value || '').trim();
+    const session = OUTLET_CONFIG.pickupSessions.find((s) =>
+        label.toLowerCase() === s.id.toLowerCase() || label.startsWith(`Sesi ${s.id}`)
+    );
+    return session?.id || label;
+}
+
+export function formatPickupSchedule({ pickupDate, pickupSession }) {
+    const date = new Date(pickupDate);
+    const day = Number.isFinite(date.getTime()) ? dateLabel.format(date) : 'Tanggal belum ditentukan';
+    const session = OUTLET_CONFIG.pickupSessions.find((s) => s.id === pickupSession);
+    return `${day} · ${session?.label || pickupSession || 'Sesi belum ditentukan'}`;
+}
+
 // Tanggal dan jam harus mengacu ke outlet, termasuk jika perangkat berada di zona waktu lain.
 export function getWibTime(now = new Date()) {
     const parts = Object.fromEntries(outletClock.formatToParts(now).map(({ type, value }) => [type, value]));

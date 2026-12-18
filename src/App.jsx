@@ -72,6 +72,7 @@ import {
     buildWhatsAppUrl
 } from './lib/phone';
 import { OUTLET_CONFIG } from './lib/outletConfig';
+import { formatPickupSchedule, normalizePickupSession } from './lib/pickupSchedule';
 import {
     ORDER_STATUS_META,
     getStatusMeta,
@@ -397,13 +398,9 @@ function normalizeOrderRecord(raw) {
         lng: Number(raw.lng ?? OUTLET_INFO.lng),
         distanceKm: Number(raw.distance_km ?? raw.distanceKm ?? 0),
         pickupDate: raw.pickup_date || raw.pickupDate || createdDate,
-        pickupSlot: raw.pickup_session || raw.pickup_slot || raw.pickupSlot || '',
-        pickupSession:
-            raw.pickup_session === 'Pagi' || raw.pickup_session === 'Sore'
-                ? raw.pickup_session
-                : String(raw.pickup_session || raw.pickup_slot || raw.pickupSlot || '').includes('Sore')
-                    ? 'Sore'
-                    : 'Pagi',
+        pickupSession: normalizePickupSession(
+            raw.pickup_session || raw.pickup_slot || raw.pickupSession || raw.pickupSlot
+        ),
         deliveryMode: raw.delivery_mode || raw.deliveryMode || 'PICKUP',
         deliveryFee: Number(raw.delivery_fee ?? raw.deliveryFee ?? 0),
         notes: raw.notes || '',
@@ -2833,6 +2830,7 @@ export default function App() {
                 lat: rawOrder.lat ?? newOrderData.lat,
                 lng: rawOrder.lng ?? newOrderData.lng,
                 distance_km: rawOrder.distance_km ?? newOrderData.distanceKm,
+                pickup_date: rawOrder.pickup_date || rawOrder.pickupDate || newOrderData.pickupDate,
                 pickup_session: rawOrder.pickup_session || newOrderData.pickupSlotId || newOrderData.pickupSlot,
                 delivery_mode: rawOrder.delivery_mode || newOrderData.deliveryMode || 'PICKUP',
                 notes: rawOrder.notes ?? newOrderData.notes,
@@ -2848,18 +2846,13 @@ export default function App() {
             ]);
             registerMyOrderId(createdOrder.id);
 
-            // Jika is_existing_member === true (atau tamu belum login), JANGAN menimpa profil member dan JANGAN membuat sesi login otomatis
-            if (isExistingMember && !customerAccount) {
-                triggerToast(
-                    'Pesanan Keranjang Terkirim!',
-                    `Kode Order ${createdOrder.id} masuk ke rute kurir. Nomor ini terdaftar sebagai member—login jika ingin melihat riwayat lengkap.`
-                );
-            } else {
-                triggerToast(
-                    'Pesanan Keranjang Terkirim!',
-                    `Kode Order ${createdOrder.id} (${newOrderData.items.length} layanan • ${newOrderData.pickupSlot}) masuk ke rute kurir.`
-                );
-            }
+            const memberHint = isExistingMember && !customerAccount
+                ? ' Silakan login untuk melihat riwayat lengkap.'
+                : '';
+            triggerToast(
+                `Pesanan ${createdOrder.id} terkirim!`,
+                `Jadwal jemput ${formatPickupSchedule(createdOrder)}.${memberHint}`
+            );
 
             return { ok: true, order: createdOrder, isExistingMember };
         } catch (err) {
@@ -4565,6 +4558,13 @@ function CustomerView({
                                             </span>
                                         </div>
 
+                                        {order.deliveryMode === 'PICKUP' && order.pickupSession && (
+                                            <p className="flex items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800">
+                                                <CalendarClock className="w-4 h-4 shrink-0" />
+                                                <span>Jemput {formatPickupSchedule(order)}</span>
+                                            </p>
+                                        )}
+
                                         <div className="grid grid-cols-3 gap-1.5 pt-1">
                                             <button
                                                 type="button"
@@ -4598,13 +4598,8 @@ function CustomerView({
                                         </div>
 
                                         <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                                            <div className="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Rincian Keranjang ({orderItems.length} Layanan):</span>
-                                                {order.pickupSlot && (
-                                                    <span className="font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-full">
-                                                        🕒 {order.pickupSlot}
-                                                    </span>
-                                                )}
+                                            <div className="text-[11px] text-slate-500">
+                                                Rincian Keranjang ({orderItems.length} Layanan):
                                             </div>
                                             {orderItems.map((itm, idx) => {
                                                 const srv = getServiceById(itm.serviceId);
@@ -6037,9 +6032,9 @@ function AdminDashboardView({
                                                                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">
                                                                         +{ord.legKm} km • ±{ord.legEta} mnt
                                                                     </span>
-                                                                    {ord.pickupSlot && (
+                                                                    {ord.pickupSession && (
                                                                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
-                                                                            🕒 {ord.pickupSlot}
+                                                                            🕒 {formatPickupSchedule(ord)}
                                                                         </span>
                                                                     )}
                                                                 </div>

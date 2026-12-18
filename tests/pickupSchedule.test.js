@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getWibTime, validatePickupSchedule } from '../src/lib/pickupSchedule.js';
+import {
+    formatPickupSchedule, getWibTime, normalizePickupSession, validatePickupSchedule,
+} from '../src/lib/pickupSchedule.js';
+
+test('ID dan label lama menampilkan tanggal serta sesi yang sama', () => {
+    for (const raw of ['Sore', 'sore', 'Sesi Sore (13.00 – 19.00 WIB)']) {
+        const pickupSession = normalizePickupSession(raw);
+        assert.equal(pickupSession, 'Sore');
+        const label = formatPickupSchedule({ pickupDate: '2026-12-19', pickupSession });
+        assert.equal(label, '19 Des 2026 · Sesi Sore (13.00 – 19.00 WIB)');
+    }
+    assert.equal(normalizePickupSession(''), '');
+    assert.equal(normalizePickupSession('Khusus'), 'Khusus');
+});
 
 test('tanggal berganti pada tengah malam WIB, bukan tengah malam UTC', () => {
     const midnight = new Date('2026-12-31T17:00:00Z');
