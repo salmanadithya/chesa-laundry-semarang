@@ -1,0 +1,102 @@
+.paper { display: none; }
+.intro, .tools, .order, #history, .check, .choices, .summary-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.intro, .summary-row { justify-content: space-between; }
+.intro { margin: 30px 0 24px; flex-wrap: wrap; }
+h1 { margin: 0 0 6px; }
+select {
+    background: white;
+    color: var(--ink);
+    border: 1px solid #bfd0df;
+    padding: 10px;
+    border-radius: 10px;
+    min-width: 0;
+    font: 600 14px/1.5 system-ui, sans-serif;
+}
+#orders { max-width: 205px; }
+#qc { display: grid; grid-template-columns: 1.9fr 1fr; gap: 22px; align-items: start; margin-bottom: 32px; }
+.panel { padding: 0; overflow: hidden; }
+.order, #history, .notes, .details, .summary { padding: 20px 22px; }
+.order { margin: 0; }
+#code, #versions { flex: 1; }
+#code { font-weight: 650; }
+#history { padding-top: 0; }
+.order label, #history label { width: 110px; margin: 0; }
+.check { border-top: 1px solid var(--line); padding: 16px 22px; }
+.number {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #edf5fc;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--blue);
+}
+.copy { flex: 1; }
+.copy p, .source p, .actions p, #reason { margin-top: 4px; font-size: 13px; }
+.choices { gap: 6px; }
+.choices label { padding: 9px; border-radius: 9px; border: 1px solid #cfdae4; margin: 0; font-size: 13px; cursor: pointer; }
+.choices input { margin: 0 2px 0 0; accent-color: currentColor; vertical-align: middle; }
+.choices label:has([value="pass"]:checked) { background: #e0faee; color: #006743; border-color: #62bc9a; }
+.choices label:has([value="fail"]:checked) { background: #fff0dc; color: #973400; border-color: #ea9a48; }
+.choices label:has(:disabled) { cursor: default; }
+.notes { border-top: 1px solid var(--line); }
+textarea { width: 100%; resize: vertical; padding: 10px; font: inherit; color: inherit; border: 1px solid #bfd0df; border-radius: 9px; }
+aside { position: sticky; top: 18px; }
+.summary { background: #123451; color: white; }
+[data-status="pass"] .summary { background: #00634a; }
+[data-status="hold"] .summary { background: #883809; }
+.summary-row { font-size: 13px; }
+#score { white-space: nowrap; }
+#result { font-size: 23px; margin-top: 8px; }
+#reason { color: inherit; }
+progress { width: 100%; height: 8px; border-radius: 4px; overflow: hidden; border: none; background: #ffffff42; }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: #ffcf59; }
+.source { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.actions { display: grid; }
+.actions button { padding: 11px; font-size: 14px; }
+#remove { border: 0; color: #a33336; font-size: 13px; }
+#error:empty { display: none; }
+@media (max-width: 1000px) {
+    #qc { grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+    .check { flex-wrap: wrap; }
+    .choices { width: 100%; padding-left: 42px; }
+    .choices label { flex: 1; text-align: center; }
+}
+@media (max-width: 800px) {
+    #qc { grid-template-columns: minmax(0, 1fr); }
+    .intro { margin: 20px 0; }
+    .bar { flex-wrap: wrap; }
+    nav { flex-direction: row; width: 100%; justify-content: space-between; }
+    .tools { width: 100%; gap: 6px; }
+    #orders { flex: 1; max-width: none; }
+    .tools > * { padding-inline: 7px; font-size: 13px; }
+    .order, #history { flex-direction: column; align-items: stretch; gap: 6px; }
+    .check, .order, #history, .notes { padding: 14px; }
+    #history { padding-top: 0; }
+    .choices { padding-left: 0; }
+    aside { position: static; }
+}
+@media print {
+    @page { size: A4; margin: 14mm; }
+    body, .panel, #qc .summary, #reason, a { background: white; color: black; box-shadow: none; }
+    nav, .intro p, .tools, #history, #code, textarea, .choices label:not(:has(:checked)),
+    .choices input, progress, .actions, .notes span { display: none; }
+    #qc, .paper { display: block; }
+    .intro, h1, #result { margin: 6px 0; }
+    .check, .order, .notes, .summary, .details { padding: 8px 14px; }
+    .order, .check { flex-direction: row; flex-wrap: nowrap; }
+    .choices { width: auto; padding: 0; }
+    .choices label { white-space: nowrap; }
+    .paper { white-space: pre-wrap; overflow-wrap: anywhere; }
+    aside { position: static; margin-top: 12px; }
+    .source { margin: 0; padding: 4px 0; }
+    .signature { text-align: right; }
+}

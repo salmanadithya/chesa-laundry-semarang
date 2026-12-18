@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kontrol kualitas · Chesa Laundry Semarang</title>
+    <link rel="stylesheet" href="./lost-found/style.css">
+    <link rel="stylesheet" href="./quality-control/style.css">
+    <script type="module" src="./quality-control/page.js"></script>
+</head>
+<body>
+    <header>
+        <div class="wrap bar">
+            <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+                <rect width="40" height="40" rx="12" fill="#036c9e"/>
+                <g stroke="white" stroke-width="2" stroke-linecap="round">
+                    <rect x="10" y="7" width="20" height="26" rx="3"/>
+                    <path d="M14 12h4m7 0h1"/>
+                    <circle cx="20" cy="23" r="6"/>
+                    <path d="M14 23q3-2 6 0t6 0" stroke="#ffcf59"/>
+                </g>
+            </svg>
+            <strong>Chesa Laundry<small>Semarang</small></strong>
+            <nav>
+                <a href="./cek-cucian.html">Cek Cucian</a>
+                <a href="./lost-found.html">Barang Temuan</a>
+                <a href="./">Beranda</a>
+            </nav>
+        </div>
+    </header>
+    <main class="wrap">
+        <div class="intro">
+            <div>
+                <h1>Kontrol kualitas cucian</h1>
+                <p>Periksa setiap pesanan sebelum diserahkan ke kurir atau pelanggan.</p>
+            </div>
+            <div class="tools">
+                <select id="orders" aria-label="Buka pesanan di perangkat ini" disabled>
+                    <option value="">Buka pesanan</option>
+                </select>
+                <button id="new" type="button">+ Pesanan baru</button>
+            </div>
+        </div>
+        <noscript>Aktifkan JavaScript untuk memeriksa dan menyimpan hasil QC.</noscript>
+        <p id="warning" role="alert"></p>
+        <form id="qc" autocomplete="off">
+            <section class="panel">
+                <div class="order">
+                    <label for="code">Kode pesanan</label>
+                    <input id="code" required maxlength="48" placeholder="ORD-8A12BC34" spellcheck="false">
+                    <strong class="paper" id="paper-code"></strong>
+                </div>
+                <div id="history" hidden>
+                    <label for="versions">Riwayat QC</label>
+                    <select id="versions"></select>
+                </div>
+                <div id="rows"></div>
+                <div class="notes">
+                    <label for="note">Catatan &amp; tindak lanjut <span>(opsional)</span></label>
+                    <textarea id="note" rows="2" maxlength="280" placeholder="Misalnya, keringkan kembali bagian kerah."></textarea>
+                    <p class="paper" id="paper-note"></p>
+                </div>
+            </section>
+            <aside class="panel">
+                <div class="summary" aria-live="polite">
+                    <div class="summary-row">
+                        <span id="mode">Hasil sementara</span>
+                        <strong id="score">0 / 6</strong>
+                    </div>
+                    <h2 id="result">Belum lengkap</h2>
+                    <progress id="progress" value="0" max="6" aria-label="Poin yang sudah diperiksa"></progress>
+                    <p id="reason"></p>
+                </div>
+                <div class="details">
+                    <div class="source">
+                        <a id="count-link" href="./cek-cucian.html" target="_blank" rel="noopener">Cek Cucian ↗</a>
+                        <p id="count-text"></p>
+                    </div>
+                    <div class="source">
+                        <a href="./lost-found.html" target="_blank" rel="noopener">Barang Temuan ↗</a>
+                        <p id="item-text"></p>
+                    </div>
+                    <div class="actions">
+                        <p role="alert" id="error"></p>
+                        <button class="primary" id="save" type="submit">Simpan hasil QC</button>
+                        <button class="primary" id="retry" type="button" hidden>Periksa ulang</button>
+                        <button id="print" type="button" hidden>Cetak hasil</button>
+                        <button id="remove" type="button" hidden>Hapus riwayat QC pesanan ini</button>
+                        <p>Hasil disimpan di browser ini. Status pesanan di dashboard tetap perlu diperbarui oleh petugas.</p>
+                    </div>
+                </div>
+            </aside>
+        </form>
+        <p class="paper signature">Paraf petugas ____________________</p>
+    </main>
+    <template id="row">
+        <div class="check" role="group">
+            <span class="number" aria-hidden="true"></span>
+            <div class="copy"><h3></h3><p></p></div>
+            <div class="choices">
+                <label><input type="radio" value="pass"> Sesuai</label>
+                <label><input type="radio" value="fail"> Perbaiki</label>
+            </div>
+        </div>
+    </template>
+</body>
+</html>
