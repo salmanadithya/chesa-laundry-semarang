@@ -165,4 +165,21 @@ el('cetak').onclick = () => {
     if (siapkanLembar()) window.print();
 };
 muatDaftar();
-hitung();
+const queryKode = new URLSearchParams(window.location.search).get('kode');
+if (queryKode) {
+    try {
+        const validKode = kodePesanan(queryKode);
+        let tersimpan = [];
+        try { tersimpan = daftarKode(localStorage); } catch {}
+        if (tersimpan.includes(validKode)) {
+            buka(validKode);
+        } else {
+            kode.value = validKode;
+            hitung();
+        }
+    } catch {
+        hitung();
+    }
+} else {
+    hitung();
+}

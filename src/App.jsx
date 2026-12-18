@@ -52,7 +52,8 @@ import {
     Image as ImageIcon,
     Download,
     Banknote,
-    Receipt
+    Receipt,
+    ClipboardCheck
 } from 'lucide-react';
 import {
     ResponsiveContainer,
@@ -92,6 +93,7 @@ import { buildDynamicQrisPayload, generateQrisDataUrl } from './lib/qris';
 import { uploadPrivateMedia, getSignedMediaUrl } from './lib/storage';
 import { getDynamicReportYears, exportFinanceWorkbookXlsx } from './lib/exportExcel';
 import { summarizeCartSelection } from './lib/orderEstimate';
+import { buildCekCucianUrl } from './lib/cekCucianLink';
 import { useToast } from './hooks/useToast';
 import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -6174,6 +6176,16 @@ function AdminDashboardView({
                                                                 <MessageCircle className="w-3 h-3" />
                                                                 <span>Chat</span>
                                                             </button>
+                                                            <a
+                                                                href={buildCekCucianUrl(order.id)}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[10px] font-extrabold flex items-center gap-1"
+                                                                title="Buka lembar cek cucian per potong untuk nota ini"
+                                                            >
+                                                                <ClipboardCheck className="w-3 h-3" />
+                                                                <span>Cek Potong</span>
+                                                            </a>
                                                         </div>
                                                         <p className="text-[11px] text-slate-500 mt-0.5">
                                                             WA: {formatDisplayPhone(order.phone)} • {orderItems.length} Layanan dalam keranjang
@@ -6406,6 +6418,16 @@ function AdminDashboardView({
                                                                 <MessageCircle className="w-3 h-3" />
                                                                 <span>Chat</span>
                                                             </button>
+                                                            <a
+                                                                href={buildCekCucianUrl(order.id)}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[10px] font-extrabold flex items-center gap-1"
+                                                                title="Buka lembar cek cucian per potong untuk nota ini"
+                                                            >
+                                                                <ClipboardCheck className="w-3 h-3" />
+                                                                <span>Cek Potong</span>
+                                                            </a>
                                                         </div>
                                                         <p className="text-[11px] text-slate-500 mt-0.5">
                                                             {orderItems
