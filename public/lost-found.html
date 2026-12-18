@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Barang hilang &amp; temuan · Chesa Laundry Semarang</title>
+    <link rel="stylesheet" href="./lost-found/style.css">
+    <script type="module" src="./lost-found/page.js"></script>
+</head>
+<body>
+    <header>
+        <div class="wrap bar">
+            <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+                <rect width="40" height="40" rx="12" fill="#036c9e"/>
+                <g stroke="white" stroke-width="2" stroke-linecap="round">
+                    <rect x="10" y="7" width="20" height="26" rx="3"/>
+                    <path d="M14 12h4m7 0h1"/>
+                    <circle cx="20" cy="23" r="6"/>
+                    <path d="M14 23q3-2 6 0t6 0" stroke="#ffcf59"/>
+                </g>
+            </svg>
+            <strong>Chesa Laundry<small>Semarang</small></strong>
+            <nav><a href="./cek-cucian.html">Cek Cucian</a><a href="./">Beranda</a></nav>
+        </div>
+    </header>
+    <main class="wrap">
+        <h1>Barang hilang &amp; temuan</h1>
+        <p>Catat ciri barang, lokasi penyimpanan, dan waktu pengembalian ke pemilik.</p>
+        <noscript>Aktifkan JavaScript untuk menggunakan halaman ini.</noscript>
+        <p id="storage-error" role="alert"></p>
+        <div class="layout">
+            <form class="panel" id="entry" autocomplete="off">
+                <div class="heading">
+                    <h2 id="form-title">Catat barang</h2>
+                    <a class="mobile" href="#records">Lihat daftar ↓</a>
+                </div>
+                <fieldset>
+                    <legend>Status barang</legend>
+                    <div class="choice">
+                        <label><input type="radio" name="status" value="missing" checked> Hilang</label>
+                        <label><input type="radio" name="status" value="found"> Ditemukan</label>
+                    </div>
+                </fieldset>
+                <label for="name">Nama &amp; ciri barang</label>
+                <input id="name" required maxlength="100" placeholder="Jaket biru, bordir putih">
+                <label for="location" id="location-label">Lokasi terakhir (opsional)</label>
+                <input id="location" maxlength="80" placeholder="Misalnya, meja lipat">
+                <label for="code">Kode pesanan <span>(opsional)</span></label>
+                <input id="code" maxlength="48" spellcheck="false" placeholder="ORD-8A12BC34">
+                <p id="form-error" role="alert"></p>
+                <div class="form-actions">
+                    <button type="button" id="cancel" hidden>Batal</button>
+                    <button type="submit" id="save" class="primary">Simpan catatan</button>
+                </div>
+                <p class="hint">Catatan hanya tersimpan di browser ini. Jangan masukkan nama atau nomor telepon pelanggan.</p>
+            </form>
+            <section id="records" class="panel" aria-labelledby="list-title">
+                <div class="heading">
+                    <h2 id="list-title">Daftar barang</h2>
+                    <a class="mobile" href="#entry">Catat barang ↑</a>
+                </div>
+                <div class="search">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+                    </svg>
+                    <input id="search" type="search" aria-label="Cari barang, kode pesanan, atau lokasi" placeholder="Cari barang, kode, lokasi">
+                </div>
+                <div id="filters" role="group" aria-label="Filter status">
+                    <button data-filter="all" aria-pressed="true">Semua <span>0</span></button>
+                    <button data-filter="missing" aria-pressed="false">Hilang <span>0</span></button>
+                    <button data-filter="found" aria-pressed="false">Ditemukan <span>0</span></button>
+                    <button data-filter="returned" aria-pressed="false">Dikembalikan <span>0</span></button>
+                </div>
+                <p id="notice" role="status"></p>
+                <div id="empty">
+                    <svg width="142" height="112" viewBox="0 0 142 112" fill="none" aria-hidden="true">
+                        <ellipse cx="70" cy="98" rx="53" ry="7" fill="#e0eff8"/>
+                        <circle cx="69" cy="52" r="50" fill="#eef8fe"/>
+                        <g stroke="#17689a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+                            <path d="M48 17 28 28l8 17 10-4v41h42V41l10 4 8-17-20-11-8-2H56Z" fill="#85cff2"/>
+                            <path d="M56 15a11 11 0 0 0 22 0Z" fill="#fff"/>
+                            <path d="M36 57h62l-6 36H42Z" fill="#fff"/>
+                            <rect x="32" y="51" width="69" height="10" rx="4" fill="#fff"/>
+                            <path d="m50 70 2 14m8-14 1 14m9-14v14m10-14-1 14" stroke="#76bde3"/>
+                            <path d="m105 80 16 16" stroke-width="9"/>
+                            <circle cx="94" cy="69" r="19" fill="#ffcf59"/>
+                            <circle cx="94" cy="69" r="13" fill="#fff"/>
+                            <path d="M87 69q1-6 7-7" stroke="#93cde9"/>
+                        </g>
+                    </svg>
+                    <h3>Belum ada barang tercatat</h3>
+                    <p>Tambahkan barang hilang atau temuan melalui formulir.</p>
+                </div>
+                <ul id="items"></ul>
+            </section>
+        </div>
+    </main>
+    <template id="card">
+        <li>
+            <div class="heading"><h3></h3><span class="badge"></span></div>
+            <p class="place"></p>
+            <a class="order"></a>
+            <p class="dates"></p>
+            <div class="actions">
+                <button data-action="edit">Ubah</button>
+                <button data-action="delete" class="danger">Hapus</button>
+                <button data-action="advance"></button>
+            </div>
+        </li>
+    </template>
+    <dialog aria-labelledby="confirm-title" aria-describedby="question">
+        <form method="dialog">
+            <h2 id="confirm-title"></h2>
+            <p id="question"></p>
+            <div class="form-actions">
+                <button value="cancel" autofocus>Batal</button>
+                <button value="confirm" id="confirm" class="primary"></button>
+            </div>
+        </form>
+    </dialog>
+</body>
+</html>
