@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cek cucian · Chesa Laundry Semarang</title>
+    <link rel="stylesheet" href="./cek-cucian/tampilan.css">
+    <script type="module" src="./cek-cucian/halaman.js"></script>
+</head>
+<body>
+    <header>
+        <div class="wrap bar">
+            <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+                <rect width="40" height="40" rx="12" fill="#036c9e"/>
+                <g stroke="white" stroke-width="2" stroke-linecap="round">
+                    <rect x="10" y="7" width="20" height="26" rx="3"/>
+                    <path d="M14 12h4m7 0h1"/>
+                    <circle cx="20" cy="23" r="6"/>
+                    <path d="M14 23q3-2 6 0t6 0" stroke="#ffcf59"/>
+                </g>
+            </svg>
+            <strong>Chesa Laundry<small>Semarang</small></strong>
+            <a href="./" class="web">← Beranda</a>
+        </div>
+    </header>
+    <main class="wrap">
+        <div class="intro">
+            <div>
+                <h1>Cek cucian</h1>
+                <p>Bandingkan jumlah pakaian saat diterima dan saat dikemas.</p>
+            </div>
+            <div class="tools">
+                <select id="daftar" aria-label="Buka catatan tersimpan" disabled>
+                    <option value="">Buka catatan (0)</option>
+                </select>
+                <button id="baru">+ Pesanan baru</button>
+            </div>
+        </div>
+        <noscript>Aktifkan JavaScript untuk menghitung dan menyimpan catatan.</noscript>
+        <div class="layout">
+            <section class="panel">
+                <div class="order">
+                    <label for="kode">Kode pesanan</label>
+                    <input id="kode" type="text" autocomplete="off" spellcheck="false" maxlength="48" placeholder="ORD-8A12BC34">
+                    <strong id="kode-cetak"></strong>
+                </div>
+                <table>
+                    <thead>
+                        <tr><th scope="col">Jenis pakaian</th><th scope="col">Masuk</th><th scope="col">Kemas</th><th scope="col">Selisih</th></tr>
+                    </thead>
+                    <tbody id="baris"></tbody>
+                </table>
+                <p class="tip">Hitung per potong. Sepasang kaus kaki dihitung 2 potong.</p>
+            </section>
+            <aside class="panel">
+                <div class="totals">
+                    <h2>Ringkasan pesanan</h2>
+                    <div class="numbers">
+                        <div>Masuk<strong id="masuk">0</strong></div>
+                        <div>Dikemas<strong id="kemas">0</strong></div>
+                    </div>
+                </div>
+                <div class="details">
+                    <div id="hasil" aria-live="polite" aria-atomic="true">
+                        <h3 id="status">Belum ada hitungan</h3>
+                        <p id="info">Isi kolom Masuk saat cucian diterima. Lengkapi kolom Kemas sebelum menyerahkan pesanan.</p>
+                    </div>
+                    <div class="actions">
+                        <button id="simpan" class="primary">Simpan di perangkat</button>
+                        <button id="cetak">Cetak lembar pengecekan</button>
+                        <button id="hapus" hidden>Hapus catatan ini</button>
+                        <p id="pesan" role="status"></p>
+                        <p class="note">Catatan hanya tersimpan di browser ini. Gunakan kode nota tanpa nama atau nomor telepon pelanggan.</p>
+                    </div>
+                </div>
+            </aside>
+        </div>
+        <p class="sign">Petugas penerima ____________________ &nbsp; Petugas pengemas ____________________</p>
+    </main>
+    <template id="item">
+        <tr>
+            <th scope="row"></th>
+            <td><input inputmode="numeric" pattern="[0-9]*" placeholder="0" autocomplete="off"></td>
+            <td><input inputmode="numeric" pattern="[0-9]*" placeholder="0" autocomplete="off"></td>
+            <td class="beda">–</td>
+        </tr>
+    </template>
+</body>
+</html>
