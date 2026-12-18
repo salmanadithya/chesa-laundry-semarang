@@ -96,6 +96,7 @@ import { summarizeCartSelection } from './lib/orderEstimate';
 import { buildCekCucianUrl } from './lib/cekCucianLink';
 import { filterAndSortAdminOrders, isPriorityOrder } from './lib/orderFilters';
 import OrderQueueToolbar from './features/admin/OrderQueueToolbar';
+import { buildAdminStatusWhatsAppUrl } from './lib/whatsappTemplates';
 import { useToast } from './hooks/useToast';
 import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -6227,6 +6228,16 @@ function AdminDashboardView({
                                                                 <ClipboardCheck className="w-3 h-3" />
                                                                 <span>Cek Potong</span>
                                                             </a>
+                                                            <a
+                                                                href={buildAdminStatusWhatsAppUrl(order, formatRupiah)}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold flex items-center gap-1"
+                                                                title="Kirim template pembaruan status ke WhatsApp pelanggan"
+                                                            >
+                                                                <Send className="w-3 h-3" />
+                                                                <span>Kirim WA</span>
+                                                            </a>
                                                         </div>
                                                         <p className="text-[11px] text-slate-500 mt-0.5">
                                                             WA: {formatDisplayPhone(order.phone)} • {orderItems.length} Layanan dalam keranjang
@@ -6473,6 +6484,16 @@ function AdminDashboardView({
                                                             >
                                                                 <ClipboardCheck className="w-3 h-3" />
                                                                 <span>Cek Potong</span>
+                                                            </a>
+                                                            <a
+                                                                href={buildAdminStatusWhatsAppUrl(order, formatRupiah)}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold flex items-center gap-1"
+                                                                title="Kirim template pembaruan status ke WhatsApp pelanggan"
+                                                            >
+                                                                <Send className="w-3 h-3" />
+                                                                <span>Kirim WA</span>
                                                             </a>
                                                         </div>
                                                         <p className="text-[11px] text-slate-500 mt-0.5">
