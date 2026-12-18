@@ -1,4 +1,4 @@
-import { OUTLET_CONFIG } from './outletConfig';
+import { OUTLET_CONFIG } from './outletConfig.js';
 
 export const ORDER_STATUS_META = {
     MENUNGGU_JEMPUT: {
@@ -135,43 +135,4 @@ export function calculateOrderEstimate(items = [], deliveryMode = 'PICKUP') {
     };
 }
 
-/**
- * Validasi tanggal dan sesi jemput terhadap jam operasional (07.00 - 20.00 WIB)
- */
-export function validatePickupSchedule(pickupDateStr, sessionId, now = new Date()) {
-    if (!pickupDateStr) {
-        return { valid: false, message: 'Pilih tanggal penjemputan terlebih dahulu.' };
-    }
-
-    const todayStr = now.toISOString().slice(0, 10);
-    if (pickupDateStr < todayStr) {
-        return { valid: false, message: 'Tanggal penjemputan tidak boleh di masa lalu.' };
-    }
-
-    const session = OUTLET_CONFIG.pickupSessions.find((s) => s.id === sessionId);
-    if (!session) {
-        return { valid: false, message: 'Pilih sesi penjemputan (Pagi atau Sore).' };
-    }
-
-    if (pickupDateStr === todayStr) {
-        const currentMinutes = now.getHours() * 60 + now.getMinutes();
-        const closeMinutes = OUTLET_CONFIG.operationalHours.closeHour * 60;
-        const cutoffMinutes = session.cutoffHour * 60 + session.cutoffMinute;
-
-        if (currentMinutes >= closeMinutes) {
-            return {
-                valid: false,
-                message: 'Jam operasional hari ini (07.00–20.00 WIB) telah berakhir. Silakan pilih tanggal besok.',
-            };
-        }
-
-        if (currentMinutes > cutoffMinutes) {
-            return {
-                valid: false,
-                message: `Batas waktu pemesanan ${session.label} hari ini sudah lewat. Pilih sesi berikutnya atau tanggal besok.`,
-            };
-        }
-    }
-
-    return { valid: true, message: '' };
-}
+export { validatePickupSchedule } from './pickupSchedule.js';

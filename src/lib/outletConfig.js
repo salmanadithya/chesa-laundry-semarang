@@ -66,13 +66,13 @@ export const OUTLET_CONFIG = {
 
 export const MAP_PROVIDER_CONFIG = {
     // Pilihan: 'osm' (gratis, tanpa API key) atau 'google' (wajib isi VITE_GOOGLE_MAPS_API_KEY)
-    provider: import.meta.env.VITE_MAP_PROVIDER || 'osm',
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
+    provider: import.meta.env?.VITE_MAP_PROVIDER || 'osm',
+    googleMapsApiKey: import.meta.env?.VITE_GOOGLE_MAPS_API_KEY || '',
     osmTileUrl: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     osmAttribution:
         '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     nominatimBaseUrl:
-        import.meta.env.VITE_NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
+        import.meta.env?.VITE_NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
     osrmBaseUrl:
-        import.meta.env.VITE_OSRM_URL || 'https://router.project-osrm.org',
+        import.meta.env?.VITE_OSRM_URL || 'https://router.project-osrm.org',
 };
