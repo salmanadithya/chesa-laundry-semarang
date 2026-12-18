@@ -94,6 +94,8 @@ import { uploadPrivateMedia, getSignedMediaUrl } from './lib/storage';
 import { getDynamicReportYears, exportFinanceWorkbookXlsx } from './lib/exportExcel';
 import { summarizeCartSelection } from './lib/orderEstimate';
 import { buildCekCucianUrl } from './lib/cekCucianLink';
+import { filterAndSortAdminOrders, isPriorityOrder } from './lib/orderFilters';
+import OrderQueueToolbar from './features/admin/OrderQueueToolbar';
 import { useToast } from './hooks/useToast';
 import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -5231,6 +5233,9 @@ function AdminDashboardView({
     const [selectedWebChatThreadId, setSelectedWebChatThreadId] = useState(null);
     const [adminWebChatDraft, setAdminWebChatDraft] = useState('');
     const [previewProofImage, setPreviewProofImage] = useState(null);
+    const [queueSearch, setQueueSearch] = useState('');
+    const [queueSessionFilter, setQueueSessionFilter] = useState('ALL');
+    const [queueOnlyPriority, setQueueOnlyPriority] = useState(false);
 
     const [reportPeriod, setReportPeriod] = useState('daily');
     const [selectedDay, setSelectedDay] = useState(() => getTodayDateISO());
@@ -5502,7 +5507,7 @@ function AdminDashboardView({
         )}&travelmode=driving`;
     }, [optimizedRoute]);
 
-    const weighingQueue = useMemo(() => {
+    const rawWeighingQueue = useMemo(() => {
         return orders.filter(
             (o) =>
                 o.status === 'SIAP_TIMBANG' ||
@@ -5511,9 +5516,29 @@ function AdminDashboardView({
         );
     }, [orders]);
 
-    const productionQueue = useMemo(() => {
+    const rawProductionQueue = useMemo(() => {
         return orders.filter((o) => o.status === 'DIPROSES' || o.status === 'SELESAI_DIANTAR');
     }, [orders]);
+
+    const weighingQueue = useMemo(
+        () =>
+            filterAndSortAdminOrders(
+                rawWeighingQueue,
+                { query: queueSearch, sessionFilter: queueSessionFilter, onlyPriority: queueOnlyPriority },
+                getOrderItemsNormalized
+            ),
+        [rawWeighingQueue, queueSearch, queueSessionFilter, queueOnlyPriority]
+    );
+
+    const productionQueue = useMemo(
+        () =>
+            filterAndSortAdminOrders(
+                rawProductionQueue,
+                { query: queueSearch, sessionFilter: queueSessionFilter, onlyPriority: queueOnlyPriority },
+                getOrderItemsNormalized
+            ),
+        [rawProductionQueue, queueSearch, queueSessionFilter, queueOnlyPriority]
+    );
 
     const handleStartRoutePickup = async () => {
         const pendingPickups = optimizedRoute.filter((ord) => ord.status === 'MENUNGGU_JEMPUT');
@@ -6123,6 +6148,17 @@ function AdminDashboardView({
                         </div>
                     </div>
 
+                    <OrderQueueToolbar
+                        query={queueSearch}
+                        onQueryChange={setQueueSearch}
+                        sessionFilter={queueSessionFilter}
+                        onSessionFilterChange={setQueueSessionFilter}
+                        onlyPriority={queueOnlyPriority}
+                        onOnlyPriorityChange={setQueueOnlyPriority}
+                        totalShown={weighingQueue.length + productionQueue.length}
+                        totalAll={rawWeighingQueue.length + rawProductionQueue.length}
+                    />
+
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                         <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
                             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -6168,6 +6204,11 @@ function AdminDashboardView({
                                                             <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
                                                                 {order.id}
                                                             </span>
+                                                            {isPriorityOrder(order, getOrderItemsNormalized) && (
+                                                                <span className="text-[10px] font-extrabold text-amber-950 bg-amber-300 px-2 py-0.5 rounded">
+                                                                    ⚡ Prioritas
+                                                                </span>
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setAdminChatOrderId(order.id)}
@@ -6401,6 +6442,11 @@ function AdminDashboardView({
                                                             <span className="text-[11px] font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded">
                                                                 {order.id}
                                                             </span>
+                                                            {isPriorityOrder(order, getOrderItemsNormalized) && (
+                                                                <span className="text-[10px] font-extrabold text-amber-950 bg-amber-300 px-2 py-0.5 rounded">
+                                                                    ⚡ Prioritas
+                                                                </span>
+                                                            )}
                                                             {order.paymentMethod === 'COD' && !order.isPaid ? (
                                                                 <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
                                                                     Tagih COD: {formatRupiah(order.totalPrice)}
