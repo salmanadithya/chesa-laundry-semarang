@@ -53,7 +53,8 @@ import {
     Download,
     Banknote,
     Receipt,
-    ClipboardCheck
+    ClipboardCheck,
+    Star
 } from 'lucide-react';
 import {
     ResponsiveContainer,
@@ -97,6 +98,15 @@ import { buildCekCucianUrl } from './lib/cekCucianLink';
 import { filterAndSortAdminOrders, isPriorityOrder } from './lib/orderFilters';
 import OrderQueueToolbar from './features/admin/OrderQueueToolbar';
 import { buildAdminStatusWhatsAppUrl } from './lib/whatsappTemplates';
+import {
+    buildPickupChangeRequestMessage,
+    buildReorderCartItems,
+    canRequestPickupChange,
+    formatFeedbackChatMessage,
+    loadOrderFeedbackMap,
+    saveOrderFeedback
+} from './lib/customerOrderActions';
+import OrderFeedbackModal from './features/customer/OrderFeedbackModal';
 import { useToast } from './hooks/useToast';
 import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -3524,6 +3534,10 @@ function CustomerView({
     const [receiptModalOrder, setReceiptModalOrder] = useState(null);
     const [weighingPhotoModalUrl, setWeighingPhotoModalUrl] = useState(null);
     const [chatOrderId, setChatOrderId] = useState(null);
+    const [feedbackModalOrder, setFeedbackModalOrder] = useState(null);
+    const [feedbackMap, setFeedbackMap] = useState(() =>
+        loadOrderFeedbackMap(typeof window !== 'undefined' ? window.localStorage : null)
+    );
     const [formError, setFormError] = useState('');
 
     const activeChatOrder = useMemo(
@@ -3860,6 +3874,68 @@ function CustomerView({
 
     const handleConfirmReceived = async (order) => {
         await onConfirmReceived(order);
+    };
+
+    const handleReorder = (order) => {
+        const orderItems = getOrderItemsNormalized(order);
+        setCartItems(buildReorderCartItems(orderItems));
+        if (order.address) {
+            setAddressDetail(order.address);
+            setIsAddressManuallyEdited(true);
+        }
+        if (typeof order.lat === 'number' && typeof order.lng === 'number') {
+            setSelectedLat(order.lat);
+            setSelectedLng(order.lng);
+        }
+        setMobileTab('order');
+        if (typeof window !== 'undefined') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        triggerToast(
+            'Layanan Pesanan Sebelumnya Dimuat!',
+            `Keranjang dari ${order.id} siap dikirim ulang. Cek jadwal jemput lalu kirim pesanan.`
+        );
+    };
+
+    const handleRequestPickupChange = async (order) => {
+        const text = buildPickupChangeRequestMessage({ orderId: order.id });
+        await onSendChatMessage(
+            order.id,
+            'customer',
+            customerAccount?.customerName || order.customerName || 'Pelanggan',
+            text
+        );
+        setChatOrderId(order.id);
+        triggerToast(
+            'Permintaan Terkirim ke Admin',
+            `Silakan tulis detail jadwal baru atau alasan pembatalan untuk ${order.id} di kolom chat.`
+        );
+    };
+
+    const handleSubmitOrderFeedback = async ({ order, rating, category, comment }) => {
+        const text = formatFeedbackChatMessage({
+            orderId: order.id,
+            rating,
+            category,
+            comment
+        });
+        await onSendChatMessage(
+            order.id,
+            'customer',
+            customerAccount?.customerName || order.customerName || 'Pelanggan',
+            text
+        );
+        const updated = saveOrderFeedback(
+            typeof window !== 'undefined' ? window.localStorage : null,
+            order.id,
+            { rating, category, comment }
+        );
+        setFeedbackMap(updated);
+        setFeedbackModalOrder(null);
+        triggerToast(
+            'Terima Kasih atas Ulasan Anda!',
+            `Evaluasi ${rating}/5 untuk pesanan ${order.id} sudah dikirim ke tim Chesa Laundry.`
+        );
     };
 
     const handleTrackCodeSubmit = async (e) => {
@@ -4772,6 +4848,49 @@ function CustomerView({
                                                     </div>
                                                 </div>
                                             )}
+
+                                        {(canRequestPickupChange(order) || order.status === 'SELESAI') && (
+                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                                                {canRequestPickupChange(order) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRequestPickupChange(order)}
+                                                        className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-extrabold"
+                                                    >
+                                                        Minta Ubah / Batal Jemput
+                                                    </button>
+                                                )}
+
+                                                {order.status === 'SELESAI' && (
+                                                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleReorder(order)}
+                                                            className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-extrabold flex items-center gap-1"
+                                                        >
+                                                            <RotateCcw className="w-3.5 h-3.5" />
+                                                            <span>Pesan Lagi</span>
+                                                        </button>
+
+                                                        {feedbackMap[order.id] ? (
+                                                            <span className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-extrabold inline-flex items-center gap-1">
+                                                                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                                                                <span>Ulasan Anda: {feedbackMap[order.id].rating}/5</span>
+                                                            </span>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setFeedbackModalOrder(order)}
+                                                                className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-extrabold flex items-center gap-1"
+                                                            >
+                                                                <Star className="w-3.5 h-3.5" />
+                                                                <span>Beri Ulasan / Keluhan</span>
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 );
                             })}
@@ -4788,6 +4907,14 @@ function CustomerView({
                     messages={chatsByOrder[activeChatOrder.id] || []}
                     onSendMessage={onSendChatMessage}
                     onClose={() => setChatOrderId(null)}
+                />
+            )}
+
+            {feedbackModalOrder && (
+                <OrderFeedbackModal
+                    order={feedbackModalOrder}
+                    onSubmit={handleSubmitOrderFeedback}
+                    onClose={() => setFeedbackModalOrder(null)}
                 />
             )}
 
