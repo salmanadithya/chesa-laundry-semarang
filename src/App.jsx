@@ -116,6 +116,7 @@ import LeafletMapPicker from './components/LeafletMapPicker';
 import ConfirmDialog from './components/ConfirmDialog';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import AdminLoginForm from './features/admin/AdminLoginForm';
+import { AdminChangePasswordCard, AdminResetPasswordScreen } from './features/admin/AdminPasswordPanel';
 import DangerZoneSettings from './features/admin/DangerZoneSettings';
 
 // ==========================================
@@ -1749,7 +1750,7 @@ async function compressImageDataUrl(file, maxDimOrOptions = 1280, qualityArg = 0
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                const outputMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+                const outputMime = 'image/jpeg';
                 resolve(canvas.toDataURL(outputMime, quality));
             } catch (_) {
                 resolve(rawDataUrl);
@@ -1770,6 +1771,7 @@ export default function App() {
     const [isAdminRoute, setIsAdminRoute] = useState(detectAdminRoute);
     const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
     const [isCheckingAdminSession, setIsCheckingAdminSession] = useState(true);
+    const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
     const [secretTapCount, setSecretTapCount] = useState(0);
     const [isCloudConnected, setIsCloudConnected] = useState(Boolean(supabase));
     const [cloudSyncError, setCloudSyncError] = useState('');
@@ -1919,8 +1921,9 @@ export default function App() {
             });
 
         const { data: authListener } = supabase.auth.onAuthStateChange(
-            async (_event, session) => {
+            async (event, session) => {
                 if (!isMounted) return;
+                if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true);
                 await verifyAdminSession(session || null);
                 if (isMounted) setIsCheckingAdminSession(false);
             }
@@ -2745,11 +2748,10 @@ export default function App() {
     };
 
     const handleSaveCustomQrisImage = async (dataUrl) => {
-        setCustomQrisImage(dataUrl);
-
+        const previousImage = customQrisImage;
         if (supabase) {
             try {
-                await supabase.from('chesa_settings').upsert({
+                const { error } = await supabase.from('chesa_settings').upsert({
                     id: 'qris',
                     data: {
                         imageDataUrl: dataUrl || '',
@@ -2757,11 +2759,15 @@ export default function App() {
                     },
                     updated_at: new Date().toISOString()
                 });
+                if (error) throw error;
             } catch (err) {
                 console.error('Gagal sinkronisasi gambar QRIS ke cloud:', err);
+                setCustomQrisImage(previousImage);
+                triggerToast('Gagal Menyimpan Poster QRIS', err?.message || 'Periksa koneksi atau hak akses admin.');
+                return false;
             }
         }
-
+        setCustomQrisImage(dataUrl);
         triggerToast(
             dataUrl ? 'Poster QRIS Resmi Tersimpan!' : 'Poster QRIS Direset',
             dataUrl
@@ -3169,6 +3175,23 @@ export default function App() {
             return false;
         }
     };
+
+    if (isPasswordRecovery) {
+        return (
+            <AdminResetPasswordScreen
+                onDone={async (session) => {
+                    setIsPasswordRecovery(false);
+                    if (session) await verifyAdminSession(session);
+                    window.location.hash = '#/admin';
+                    triggerToast('Kata Sandi Diperbarui', 'Kata sandi baru admin sudah aktif.');
+                }}
+                onCancel={() => {
+                    setIsPasswordRecovery(false);
+                    window.location.hash = '#/admin';
+                }}
+            />
+        );
+    }
 
     // ==========================================
     // RENDER MODE 1: PORTAL KHUSUS PELANGGAN
@@ -5577,6 +5600,24 @@ function AdminDashboardView({
     const { ready, upcoming } = useMemo(() => splitPickupQueue(orders, todayWib), [orders, todayWib]);
     const optimizedRoute = useMemo(() => optimizePickupRoute(ready), [ready]);
     const pendingPickups = optimizedRoute.filter((ord) => ord.status === 'MENUNGGU_JEMPUT');
+    const osrmWaypoints = useMemo(() => {
+        const stops = optimizedRoute
+            .filter((o) => o?.lat != null && o?.lng != null && o.lat !== '' && o.lng !== '' && Number.isFinite(Number(o.lat)) && Number.isFinite(Number(o.lng)) && !(Number(o.lat) === 0 && Number(o.lng) === 0))
+            .map((o) => ({ lat: Number(o.lat), lng: Number(o.lng) }));
+        if (!stops.length) return [];
+        const depot = { lat: Number(OUTLET_INFO.lat), lng: Number(OUTLET_INFO.lng) };
+        return [depot, ...stops, depot];
+    }, [optimizedRoute]);
+    const osrmKey = osrmWaypoints.map((p) => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join(';');
+    const [routePolyline, setRoutePolyline] = useState(null);
+    useEffect(() => {
+        if (osrmWaypoints.length < 2) { setRoutePolyline(null); return; }
+        let off = false;
+        fetchMemoizedOsrmPolyline(osrmWaypoints)
+            .then((r) => { if (!off) setRoutePolyline(Array.isArray(r?.positions) ? r.positions : null); })
+            .catch(() => { if (!off) setRoutePolyline(null); });
+        return () => { off = true; };
+    }, [osrmKey]);
 
     const kpi = useMemo(() => {
         const activeOrders = orders.filter((o) => o.status !== 'SELESAI').length;
@@ -6143,6 +6184,7 @@ function AdminDashboardView({
                                 <AdminRouteInteractiveMap
                                     optimizedRoute={optimizedRoute}
                                     deliveryOrders={deliveryOrders}
+                                    routePolyline={routePolyline}
                                 />
                                 <div className="bg-slate-900 text-white px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-3">
@@ -7387,10 +7429,17 @@ function AdminDashboardView({
                                                 type="file"
                                                 accept="image/*"
                                                 onChange={async (e) => {
-                                                    const file = e.target.files?.[0];
+                                                    const input = e.target;
+                                                    const file = input.files?.[0];
                                                     if (!file) return;
-                                                    const compressed = await compressImageDataUrl(file, 900, 0.8);
-                                                    if (compressed) onSaveCustomQrisImage(compressed);
+                                                    try {
+                                                        const compressed = await compressImageDataUrl(file, 900, 0.8);
+                                                        if (compressed) await onSaveCustomQrisImage(compressed);
+                                                    } catch (err) {
+                                                        triggerToast?.('Gagal Memproses Gambar', err?.message || 'Format gambar tidak dapat dibaca.');
+                                                    } finally {
+                                                        input.value = '';
+                                                    }
                                                 }}
                                                 className="hidden"
                                             />
@@ -7423,10 +7472,17 @@ function AdminDashboardView({
                                             type="file"
                                             accept="image/*"
                                             onChange={async (e) => {
-                                                const file = e.target.files?.[0];
+                                                const input = e.target;
+                                                const file = input.files?.[0];
                                                 if (!file) return;
-                                                const compressed = await compressImageDataUrl(file, 900, 0.8);
-                                                if (compressed) onSaveCustomQrisImage(compressed);
+                                                try {
+                                                    const compressed = await compressImageDataUrl(file, 900, 0.8);
+                                                    if (compressed) await onSaveCustomQrisImage(compressed);
+                                                } catch (err) {
+                                                    triggerToast?.('Gagal Memproses Gambar', err?.message || 'Format gambar tidak dapat dibaca.');
+                                                } finally {
+                                                    input.value = '';
+                                                }
                                             }}
                                             className="hidden"
                                         />
@@ -7436,11 +7492,14 @@ function AdminDashboardView({
                         </div>
                     </div>
 
-                    <div className="lg:col-span-6 [&>div]:mt-0">
-                        <DangerZoneSettings
-                            onResetCompleted={onResetOperationalData}
-                            onNotify={triggerToast}
-                        />
+                    <div className="lg:col-span-6 space-y-5">
+                        <AdminChangePasswordCard onNotify={triggerToast} />
+                        <div className="[&>div]:mt-0">
+                            <DangerZoneSettings
+                                onResetCompleted={onResetOperationalData}
+                                onNotify={triggerToast}
+                            />
+                        </div>
                     </div>
                 </div>
             )}
