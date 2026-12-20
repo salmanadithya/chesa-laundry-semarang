@@ -39,6 +39,9 @@ export function validatePickupSchedule(date, sessionId, now = new Date()) {
     if (!date) {
         return { valid: false, message: 'Pilih tanggal penjemputan terlebih dahulu.' };
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return { valid: false, message: 'Tanggal penjemputan tidak valid.' };
+    }
     const parsed = new Date(date);
     if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
         return { valid: false, message: 'Tanggal penjemputan tidak valid.' };
@@ -63,4 +66,32 @@ export function validatePickupSchedule(date, sessionId, now = new Date()) {
         }
     }
     return { valid: true, message: '' };
+}
+
+export function firstPickupDate(now = new Date()) {
+    const { date } = getWibTime(now);
+    if (OUTLET_CONFIG.pickupSessions.some(({ id }) => validatePickupSchedule(date, id, now).valid)) {
+        return date;
+    }
+    // Tambah satu hari kalender dari tanggal outlet, termasuk saat berganti tahun.
+    const next = new Date(date);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return next.toISOString().slice(0, 10);
+}
+
+export function splitPickupQueue(orders, today) {
+    const ready = [];
+    const upcoming = [];
+    for (const order of orders) {
+        if (order.deliveryMode === 'DROP_OFF') continue;
+        if (order.status !== 'MENUNGGU_JEMPUT' && order.status !== 'DIJEMPUT') continue;
+        // Pesanan yang sudah dibawa kurir tetap bisa diterima di outlet.
+        if (order.status === 'MENUNGGU_JEMPUT' && order.pickupDate > today) {
+            upcoming.push(order);
+        } else {
+            ready.push(order);
+        }
+    }
+    upcoming.sort((a, b) => a.pickupDate.localeCompare(b.pickupDate));
+    return { ready, upcoming };
 }

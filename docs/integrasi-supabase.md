@@ -35,7 +35,7 @@ Konfigurasi klien di `src/lib/supabase.js` membaca variabel berikut:
 - `member_update_profile`: Memperbarui nama, alamat, patokan, dan koordinat pelanggan.
 - `member_reset_pin`: Mengatur ulang PIN keamanan member.
 - `get_member_orders`: Mengambil daftar pesanan milik member.
-- `create_laundry_order`: Membuat pesanan penjemputan baru beserta item keranjang.
+- `create_laundry_order` menerima item keranjang, tanggal jemput `p_pickup_date` dalam format `YYYY-MM-DD` sesuai WIB, dan ID sesi `p_pickup_session` berupa `Pagi` atau `Sore`. Aplikasi tetap mengenali label sesi lengkap pada pesanan lama.
 - `track_laundry_order`: Melacak pesanan menggunakan kode order/nomor WA dan 4 digit terakhir nomor WA.
 - `customer_submit_payment`: Mengirim pilihan metode bayar (`QRIS` / `COD`), catatan, dan bukti transfer.
 - `customer_confirm_received`: Konfirmasi cucian diterima pelanggan sehingga status menjadi `SELESAI`.

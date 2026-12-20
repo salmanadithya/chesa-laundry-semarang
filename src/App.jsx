@@ -74,14 +74,18 @@ import {
     buildWhatsAppUrl
 } from './lib/phone';
 import { OUTLET_CONFIG } from './lib/outletConfig';
-import { formatPickupSchedule, normalizePickupSession } from './lib/pickupSchedule';
+import {
+    firstPickupDate, formatPickupSchedule, getWibTime, normalizePickupSession,
+    splitPickupQueue, validatePickupSchedule
+} from './lib/pickupSchedule';
+import { useOutletClock } from './hooks/useOutletClock';
+import PickupSchedulePicker from './features/customer/PickupSchedulePicker';
 import {
     ORDER_STATUS_META,
     getStatusMeta,
     sanitizeServiceQty,
     applyWeightRounding,
-    calculateOrderEstimate,
-    validatePickupSchedule
+    calculateOrderEstimate
 } from './lib/pricing';
 import { searchAddressSemarang } from './lib/geoService';
 import {
@@ -179,16 +183,6 @@ const SERVICE_CATALOG = {
         { id: 'st-boneka', name: 'Boneka', category: 'satuan', price: 10000, unit: 'pcs', estHours: 48 }
     ]
 };
-
-const PICKUP_SLOTS = OUTLET_CONFIG.pickupSessions.map((s) => ({
-    id: s.id,
-    label: s.label,
-    shortLabel: s.label,
-    desc:
-        s.id === 'Pagi'
-            ? 'Cocok sebelum berangkat kuliah/kerja'
-            : 'Cocok sepulang aktivitas sore/malam'
-}));
 
 const PRODUCTION_STAGES = [
     { key: 'Cuci', label: 'Pencucian' },
@@ -1606,7 +1600,7 @@ function generateChesaBotReply(messageText, senderName, matchingOrders = []) {
             text.includes(kw)
         )
     ) {
-        const scheduleList = PICKUP_SLOTS.map((slot) => `• ${slot.label}`).join('\n');
+        const scheduleList = OUTLET_CONFIG.pickupSessions.map((slot) => `• ${slot.label}`).join('\n');
         return `${greeting} Chesa Laundry menyediakan layanan *Gratis Antar-Jemput* dengan ketentuan berikut:\n\n✅ *Syarat & Area Layanan*\n• Minimal berat cucian *3 kg* (kiloan) atau setara layanan satuan\n• Area jangkauan: *Pedalangan, Banyumanik, & Tembalang*\n\n🕒 *Jadwal Sesi Penjemputan Kurir*\n${scheduleList}\n\nJika berat cucian di bawah 3 kg, tetap bisa dijemput atau langsung diantar ke outlet kami ya, Kak! 🛵`;
     }
 
@@ -2815,8 +2809,8 @@ export default function App() {
                 p_address: newOrderData.address,
                 p_lat: newOrderData.lat,
                 p_lng: newOrderData.lng,
-                p_pickup_date: newOrderData.pickupDate || getTodayDateISO(),
-                p_pickup_session: newOrderData.pickupSlotId || newOrderData.pickupSlot,
+                p_pickup_date: newOrderData.pickupDate,
+                p_pickup_session: newOrderData.pickupSlotId,
                 p_notes: newOrderData.notes || '',
                 p_items: newOrderData.items,
                 p_pdp_consent: Boolean(newOrderData.pdpConsent)
@@ -2847,7 +2841,7 @@ export default function App() {
                 lng: rawOrder.lng ?? newOrderData.lng,
                 distance_km: rawOrder.distance_km ?? newOrderData.distanceKm,
                 pickup_date: rawOrder.pickup_date || rawOrder.pickupDate || newOrderData.pickupDate,
-                pickup_session: rawOrder.pickup_session || newOrderData.pickupSlotId || newOrderData.pickupSlot,
+                pickup_session: rawOrder.pickup_session || newOrderData.pickupSlotId,
                 delivery_mode: rawOrder.delivery_mode || newOrderData.deliveryMode || 'PICKUP',
                 notes: rawOrder.notes ?? newOrderData.notes,
                 items:
@@ -3521,7 +3515,10 @@ function CustomerView({
     const [cartItems, setCartItems] = useState([
         { cartId: 'cart-init-1', serviceId: 'kl-setrika' }
     ]);
+    const [pickupNow, refreshPickupClock] = useOutletClock();
+    const [pickupDate, setPickupDate] = useState(() => firstPickupDate(pickupNow));
     const [pickupSlotId, setPickupSlotId] = useState('Sore');
+    const pickupValidation = validatePickupSchedule(pickupDate, pickupSlotId, pickupNow);
     const [notes, setNotes] = useState('');
     const [gpsLoading, setGpsLoading] = useState(false);
     const [trackCodeInput, setTrackCodeInput] = useState('');
@@ -3717,13 +3714,19 @@ function CustomerView({
             setFormError('Mohon centang persetujuan Kebijakan Privasi (UU PDP) sebelum mengirim pesanan.');
             return;
         }
+        // Cek lagi saat kirim jika tab sempat tertidur tepat saat batas sesi.
+        const schedule = validatePickupSchedule(pickupDate, pickupSlotId);
+        if (!schedule.valid) {
+            refreshPickupClock();
+            triggerToast('Periksa jadwal penjemputan', schedule.message);
+            return;
+        }
         setFormError('');
 
         const combinedFullAddress = landmarkNotes.trim()
             ? `${addressDetail.trim()} (Patokan: ${landmarkNotes.trim()})`
             : addressDetail.trim();
 
-        const selectedSlot = PICKUP_SLOTS.find((s) => s.id === pickupSlotId) || PICKUP_SLOTS[0];
         const orderItemsPayload = cartItems.map((c, idx) => {
             const srv = getServiceById(c.serviceId);
             return {
@@ -3747,8 +3750,8 @@ function CustomerView({
                 lat: selectedLat,
                 lng: selectedLng,
                 distanceKm: roadMetrics.distanceKm,
-                pickupDate: getTodayDateISO(),
-                pickupSlot: selectedSlot.shortLabel,
+                pickupDate,
+                pickupSlotId,
                 items: orderItemsPayload,
                 notes: notes.trim(),
                 pdpConsent: orderPdpConsent
@@ -4488,36 +4491,14 @@ function CustomerView({
                             </div>
                         </div>
 
-                        <div className="space-y-2">
-                            <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
-                                <CalendarClock className="w-4 h-4 text-sky-600" />
-                                <span>Pilih Jadwal Penjemputan Kurir *</span>
-                            </label>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                {PICKUP_SLOTS.map((slot) => {
-                                    const active = pickupSlotId === slot.id;
-                                    return (
-                                        <button
-                                            key={slot.id}
-                                            type="button"
-                                            onClick={() => setPickupSlotId(slot.id)}
-                                            className={`p-3 rounded-xl border text-left transition-all ${active
-                                                ? 'bg-sky-600 text-white border-sky-700 shadow-sm'
-                                                : 'bg-white text-slate-800 border-slate-200 hover:border-sky-300'
-                                                }`}
-                                        >
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-xs font-extrabold">{slot.label}</span>
-                                                {active && <Check className="w-4 h-4 text-amber-300 shrink-0" />}
-                                            </div>
-                                            <span className={`text-[11px] block mt-0.5 ${active ? 'text-sky-100' : 'text-slate-500'}`}>
-                                                {slot.desc}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
+                        <PickupSchedulePicker
+                            now={pickupNow}
+                            date={pickupDate}
+                            session={pickupSlotId}
+                            onDate={setPickupDate}
+                            onSession={setPickupSlotId}
+                            validation={pickupValidation}
+                        />
 
                         <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -4562,7 +4543,7 @@ function CustomerView({
                             </p>
                             <button
                                 type="submit"
-                                disabled={isSubmittingOrder}
+                                disabled={isSubmittingOrder || !pickupValidation.valid}
                                 className="w-full sm:w-auto px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-sm shadow-md shadow-sky-200 flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                             >
                                 <span>{isSubmittingOrder ? 'Mengirim Pesanan...' : 'Kirim Pesanan Penjemputan'}</span>
@@ -5591,9 +5572,14 @@ function AdminDashboardView({
         });
     }, [allIncomeRecords, expensesList, reportPeriod, selectedDay, selectedYear]);
 
+    const [outletNow] = useOutletClock();
+    const todayWib = getWibTime(outletNow).date;
+    const { ready, upcoming } = useMemo(() => splitPickupQueue(orders, todayWib), [orders, todayWib]);
+    const optimizedRoute = useMemo(() => optimizePickupRoute(ready), [ready]);
+    const pendingPickups = optimizedRoute.filter((ord) => ord.status === 'MENUNGGU_JEMPUT');
+
     const kpi = useMemo(() => {
         const activeOrders = orders.filter((o) => o.status !== 'SELESAI').length;
-        const needPickup = orders.filter((o) => o.status === 'MENUNGGU_JEMPUT' || o.status === 'DIJEMPUT').length;
         const needWeighOrPay = orders.filter(
             (o) =>
                 o.status === 'SIAP_TIMBANG' ||
@@ -5602,15 +5588,8 @@ function AdminDashboardView({
         ).length;
         const revenue = allIncomeRecords.reduce((sum, r) => sum + (r.amount || 0), 0);
 
-        return { activeOrders, needPickup, needWeighOrPay, revenue };
+        return { activeOrders, needWeighOrPay, revenue };
     }, [orders, allIncomeRecords]);
-
-    const optimizedRoute = useMemo(() => {
-        const rawPickups = orders.filter(
-            (o) => o.status === 'MENUNGGU_JEMPUT' || o.status === 'DIJEMPUT'
-        );
-        return optimizePickupRoute(rawPickups);
-    }, [orders]);
 
     const deliveryOrders = useMemo(() => {
         return orders.filter((o) => o.status === 'SELESAI_DIANTAR');
@@ -5669,7 +5648,6 @@ function AdminDashboardView({
     );
 
     const handleStartRoutePickup = async () => {
-        const pendingPickups = optimizedRoute.filter((ord) => ord.status === 'MENUNGGU_JEMPUT');
         if (pendingPickups.length === 0) return;
         await Promise.all(
             pendingPickups.map((ord) =>
@@ -5996,7 +5974,7 @@ function AdminDashboardView({
 
     return (
         <div className="space-y-6">
-            {kpi.needPickup > 0 && (
+            {pendingPickups.length > 0 && (
                 <div className="p-4 rounded-2xl bg-amber-300 border border-amber-400 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
                     <div className="flex items-center gap-3">
                         <div className="p-2 rounded-xl bg-amber-950 text-amber-300 shrink-0">
@@ -6004,7 +5982,7 @@ function AdminDashboardView({
                         </div>
                         <div>
                             <h3 className="text-sm font-extrabold">
-                                Ada {kpi.needPickup} Titik Penjemputan Baru dari Depot Jl. Durian Raya No. 15A!
+                                Ada {pendingPickups.length} Titik Penjemputan Baru dari Depot Jl. Durian Raya No. 15A!
                             </h3>
                             <p className="text-xs text-amber-900">
                                 Rute terpendek sudah dipetakan & siap dibuka di Google Maps Navigasi.
@@ -6033,7 +6011,7 @@ function AdminDashboardView({
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                     <span className="text-xs font-bold text-slate-500">Antrean Jemput</span>
                     <div className="mt-1 flex items-baseline justify-between">
-                        <span className="text-2xl font-extrabold text-amber-600">{kpi.needPickup}</span>
+                        <span className="text-2xl font-extrabold text-amber-600">{ready.length + upcoming.length}</span>
                         <span className="text-[11px] font-semibold text-slate-400">Lokasi</span>
                     </div>
                 </div>
@@ -6120,6 +6098,21 @@ function AdminDashboardView({
 
             {adminSection === 'operations' && (
                 <div className="space-y-6">
+                    {upcoming.length > 0 && (
+                        <details className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-xs text-sky-950">
+                            <summary className="cursor-pointer font-bold">
+                                Penjemputan mendatang ({upcoming.length}) · Masuk rute pada tanggal jemput (WIB)
+                            </summary>
+                            <ul className="mt-2 divide-y divide-sky-200">
+                                {upcoming.map((order) => (
+                                    <li key={order.id} className="py-2 flex flex-wrap justify-between gap-1">
+                                        <span>{order.id} · {order.customerName}</span>
+                                        <strong>{formatPickupSchedule(order)}</strong>
+                                    </li>
+                                ))}
+                            </ul>
+                        </details>
+                    )}
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                         <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
                             <div>
@@ -6180,7 +6173,7 @@ function AdminDashboardView({
 
                                 {optimizedRoute.length === 0 ? (
                                     <div className="p-6 text-center rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
-                                        Semua pesanan penjemputan sudah diambil ke Outlet Jl. Durian Raya No. 15A.
+                                        Belum ada penjemputan aktif untuk rute hari ini.
                                     </div>
                                 ) : (
                                     <div className="space-y-2.5">
